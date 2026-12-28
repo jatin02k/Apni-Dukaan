@@ -64,7 +64,7 @@ export function Home() {
       <Summary />
       <Shortcuts />
       <div className="overview">
-        <Link href="/udhar" className="udhar-link">
+        <Link href="/preview/udhar" className="udhar-link">
           <BookOpen size={22} />
           <span className="row-text">
             <strong>Outstanding udhar</strong>
@@ -73,11 +73,11 @@ export function Home() {
           <strong className="text-lg">{money(outstanding)}</strong><ChevronRight size={18} />
         </Link>
         <section className="panel recent">
-          <PanelHeading title="Recent activity" href="/activity" />
+          <PanelHeading title="Recent activity" href="/preview/activity" />
           {today.slice(0, 5).map((entry) => <EntryRow key={entry.time} entry={entry} />)}
         </section>
         <section className="panel alerts">
-          <PanelHeading title="Low stock" count={lowStock.length} href="/inventory?filter=low" />
+          <PanelHeading title="Low stock" count={lowStock.length} href="/preview/inventory?filter=low" />
           {lowStock.map((product) => <StockRow key={product.name} product={product} compact />)}
         </section>
       </div>

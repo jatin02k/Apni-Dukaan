@@ -15,7 +15,7 @@ export function Inventory() {
   const filter = value === "low" ? "Low stock" : value === "out" ? "Out of stock" : "All";
   function setFilter(next: typeof stockOptions[number]) {
     const search = next === "All" ? "" : next === "Low stock" ? "?filter=low" : "?filter=out";
-    router.replace("/inventory" + search, { scroll: false });
+    router.replace("/preview/inventory" + search, { scroll: false });
   }
   const [query, setQuery] = useState("");
   const results = products.filter((p) =>

@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 test("screens fit, remain navigable and expose the current page", async ({ page }, testInfo) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto("/");
+  await page.goto("/preview");
   for (const name of ["Home", "Inventory", "Udhar", "Activity"]) {
     const link = page.getByRole("navigation").getByRole("link", { name });
     if (name !== "Home") await link.click();
@@ -30,7 +30,7 @@ test("screens fit, remain navigable and expose the current page", async ({ page 
 });
 
 test("dashboard links, product search and stock filtering", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/preview");
   await expect(page.getByText("₹12,480")).toBeVisible();
   await page.getByRole("link", { name: "View all low stock" }).click();
   await expect(page.getByRole("button", { name: "Low stock" })).toHaveAttribute("aria-pressed", "true");
@@ -45,9 +45,10 @@ test("dashboard links, product search and stock filtering", async ({ page }) => 
 });
 
 test("udhar balances and activity drill-down", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/preview");
   await page.getByRole("link", { name: /Outstanding udhar/ }).click();
-  await expect(page.getByText("₹8,770")).toBeVisible();
+  const udhar = page.getByRole("main").filter({ has: page.getByRole("heading", { name: "Udhar" }) });
+  await expect(udhar.getByText("₹8,770")).toBeVisible();
   await page.getByRole("searchbox").fill("sunita");
   await page.getByRole("button", { name: /Sunita Devi/ }).click();
   await expect(page.getByRole("dialog")).toContainText("₹1,860");
@@ -62,7 +63,7 @@ test("udhar balances and activity drill-down", async ({ page }) => {
 });
 
 test("voice and shortcuts are dismissible previews with focus return", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/preview");
   for (const name of ["Voice", "New sale", "Purchase", "Expense", "Repayment"]) {
     const trigger = page.getByRole("button", { name, exact: true });
     await trigger.focus();
@@ -74,13 +75,13 @@ test("voice and shortcuts are dismissible previews with focus return", async ({ 
 });
 
 test("loading, empty and retry states on each route", async ({ page }) => {
-  for (const path of ["/", "/inventory", "/udhar", "/activity"]) {
-    await page.goto(path + "?state=loading");
-    await expect(page.getByText("Loading shop data")).toBeAttached();
-    await page.goto(path + "?state=empty");
+  for (const path of ["", "/inventory", "/udhar", "/activity"]) {
+    await page.goto("/preview" + path + "?state=loading");
+    await expect(page.getByRole("main").getByText("Loading shop data")).toBeAttached();
+    await page.goto("/preview" + path + "?state=empty");
     await page.getByRole("button", { name: "View sample data" }).click();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await page.goto(path + "?state=error");
+    await page.goto("/preview" + path + "?state=error");
     await expect(page.getByRole("main").getByRole("alert")).toContainText("Couldn’t load");
     await page.getByRole("button", { name: "Try again" }).click();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

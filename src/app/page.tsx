@@ -1,6 +1,7 @@
-import { Home } from "@/modules/shop/home";
-import { Screen } from "@/modules/shop/ui";
+import { Workspace } from "@/modules/auth/workspace";
+
+export const metadata = { title: "Home" };
 
 export default function HomePage() {
-  return <Screen name="shop data"><Home /></Screen>;
+  return <Workspace screen="Home" />;
 }

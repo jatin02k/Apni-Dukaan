@@ -18,7 +18,7 @@ export function Sheet({ title, trigger, className, label, children }: {
       <Dialog.Trigger className={className} aria-label={label}>{trigger}</Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-[#122d23]/40" />
-        <Dialog.Popup className="sheet">
+        <Dialog.Popup className="sheet wrap-anywhere">
           <div className="mb-4 flex items-center justify-between gap-2">
             <Dialog.Title className="text-xl font-bold">{title}</Dialog.Title>
             <Dialog.Close className="icon-button -mr-2" aria-label="Close"><X /></Dialog.Close>

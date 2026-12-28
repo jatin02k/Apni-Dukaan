@@ -10,9 +10,17 @@ export default defineConfig({
     { name: "tablet", use: { viewport: { width: 800, height: 1024 } } },
     { name: "desktop", use: { viewport: { width: 1366, height: 900 } } },
   ],
-  webServer: {
+  webServer: [{
+    command: "node tests/supabase-fixture.mjs",
+    url: "http://127.0.0.1:3211",
+  }, {
+    env: {
+      NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:3211",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_fixture",
+      APP_URL: baseURL,
+      KIRANA_PREVIEW: "1",
+    },
     command: "npm run start -- --hostname 127.0.0.1 --port 3210",
     url: baseURL,
-    reuseExistingServer: !process.env.CI,
-  },
+  }],
 });

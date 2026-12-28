@@ -2,31 +2,56 @@
 
 Use [Product](PRODUCT.md) for journey IDs and acceptance criteria, [Architecture](ARCHITECTURE.md) for data and command contracts, and [AGENTS.md](../AGENTS.md) for repository rules.
 
-## Current milestone — Mock application shell
+## Current milestone — Phase 2 database and authentication
 
-**Complete for UI preview.** The numbered production phases below remain open. This milestone exercises portions of the planned journeys with a fixed, synthetic two-day snapshot of Sharma Kirana. “Today” means 28 December 2026 in this sample. The screens use the same products, customer balances and transactions.
+**Implemented and verified locally.** This milestone covers email/password authentication, owner onboarding, the tenant schema, seed data and isolation tests. The original roadmap below numbers inventory as Phase 2. This delivery covers owner access in P01 and the database foundations for subsequent journeys. Inventory entry and posting workflows remain pending.
 
-| Route | Working preview |
-| --- | --- |
-| `/` | Daily sales, received amount, new credit, purchases, expenses, repayments, outstanding udhar, low-stock alerts and recent activity |
-| `/inventory` | Product search, stock filters, pack sizes, prices and product details. The bell and low-stock link open `/inventory?filter=low`. |
-| `/udhar` | Customer search, outstanding and settled filters, balances and individual ledger details |
-| `/activity` | Today and yesterday grouped by day, date and transaction filters, and entry details |
+### Owner journey
 
-The shared shell includes locally bundled DM Sans, design tokens, a persistent bottom navigation bar, a central Voice button and keyboard-accessible dialogs. Voice and transaction shortcuts open illustrative previews only. No microphone access, AI requests, authentication, database, uploads, posting or persistence are connected. PWA installation and verification on physical devices remain open.
+- Open `/auth` to sign in, create an account or request a password reset. Supabase handles email confirmation and recovery. Open the link in the initiating browser for the [PKCE exchange](https://supabase.com/docs/guides/auth/sessions/pkce-flow). Only the fixed application destinations for account access and password reset are used.
+- The [Supabase SSR](https://supabase.com/docs/guides/auth/server-side/nextjs) client stores sessions in HTTP-only cookies. Next.js Proxy refreshes them. Protected pages independently verify identity with `getUser()` and load the shop through the user's RLS-scoped session. Sign out from the shop profile. A full navigation discards the previous owner's router state.
+- New owners go to `/onboarding`. The server validates the name and invokes `public.onboard_shop(shop_name)`. It accepts no owner ID or shop ID. The invoker wrapper calls a private function owned by a restricted non-login role. That function derives the owner from `auth.uid()`, locks the owner's setup attempt and creates both rows atomically. Repeated setup returns the existing shop.
+- The MVP permits one owner per shop and one shop per owner. Registered owners see their shop name, India-local date and the existing navigation. Empty shops start with zero totals. The app distinguishes failed reads, empty sections and existing records whose business views are still pending.
 
-### Preview and verification
+### Supabase clients and rendering
 
-- Run `npm ci` and `npm run dev` to browse the screens. Append `?state=loading`, `?state=empty` or `?state=error` to any route to hold a preview state. Remove the parameter to exit loading. **View sample data** and **Try again** return to the populated screen. Unmatched searches and filters offer **Clear filters**.
-- Run `npm run lint`, `npm run typecheck` and `npm test`. Vitest covers Indian currency formatting, stock thresholds and reconciliation of the sample totals.
-- Install Chromium and its runtime dependencies with `npx playwright install --with-deps chromium` in a suitable development or CI environment. Run `npm run build` before `npm run test:e2e`. Playwright starts the production server on port 3210 and captures screen previews under `test-results/`.
-- The milestone passed lint, strict type checking, a production build, 3 unit tests and 15 Chromium tests at 360 × 800, 800 × 1024 and 1366 × 900. Browser checks cover navigation, horizontal overflow, control size, keyboard focus, dialogs, search, filters and state recovery. Physical devices, assistive technologies and other browser engines still need verification.
+- [Server client](../src/lib/server/supabase.ts) creates a request-scoped client. [Proxy](../src/proxy.ts) handles session refresh in Next.js 16. Owner actions and protected reads run on the server. The [browser helper](../src/lib/client/supabase.ts) uses only the public URL and publishable key. It has no owner session and disables session persistence, URL detection and automatic refresh. No business tables are public.
+- The auth, onboarding, workspace and preview routes wrap their request-dependent components in Suspense. This lets Next.js stream the session checks and other dynamic data while keeping Cache Components and partial prefetching enabled. Never cache an owner's identity or shop across requests.
+
+### Setup
+
+1. Install dependencies with `npm ci`. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `APP_URL` in `.env.local` using [the example](../.env.example). Keep the existing file if already configured. No service-role key or database password is required by the app.
+2. For a fresh local Supabase environment, run `npx supabase start` with Docker available. The [local configuration](../supabase/config.toml) enables the sample seed. Create new [versioned migrations](../supabase/migrations) with `npx supabase migration new <name>` using the repository's CLI dependency. For a hosted project, obtain approval before linking or applying migrations. Review migration history and apply only pending files in timestamp order. The migration role needs permission to create the restricted onboarding role. Keep the `private` schema outside the Data API's exposed schemas.
+3. Enable email/password sign-in, disable anonymous sign-ins and set the Auth Site URL to the application origin. The local default is `http://localhost:3000`. Set `APP_URL` to the actual HTTPS origin before deploying. Allow both `/auth/confirm` and `/auth/confirm?flow=recovery` as absolute [redirect URLs](https://supabase.com/docs/guides/local-development/cli/config). Keep the confirmation and recovery templates linked to the Supabase confirmation URL.
+4. Run `npm run dev`. Register a new test owner for interactive access. The two [seed identities](../supabase/seed.sql) are passwordless SQL fixtures with no login provider. Never apply the seed or test bootstrap to a live shop. The first fixture follows the reconciliation example below. The second uses the same product and customer names with different amounts.
+
+### Database guarantees and boundaries
+
+- The first migration establishes shops, memberships and the onboarding command. The second defines products, customers, activity events, purchases and lines, sales and lines, inventory movements, customer ledger entries, repayments, expenses and private idempotency records.
+- The third migration makes movements and activity events append-only. It locks each affected product before reading its ledger, rejects stock below zero and requires each reversal movement to negate the original product movement. Use the default read committed isolation level for stock writes. Repeatable read is rejected because its snapshot can predate the product lock. Future commands must lock multiple products in ID order.
+- [Row level security](https://supabase.com/docs/guides/database/postgres/row-level-security) restricts business reads to the current membership. Anonymous API clients have no table access. Authenticated clients cannot directly insert, update or delete business rows. Idempotency records have no client read grant. Composite keys prevent cross-shop links, including attempts by privileged writers.
+- Money uses integer paise. Exact quantities allow up to three decimal places and require whole pieces or packs. Line amounts are computed from snapshot prices with per-line half-up rounding. Other constraints cover signs, credit customer requirements, receipt bounds, event types, reversal references and submission key uniqueness.
+- Later commands must enforce customer balances, complete reversals, header-to-line reconciliation and idempotent posting under lock. The schema alone does not post inventory or credit effects. No transaction or inventory mutation endpoints, storage uploads, AI flows or PWA installation work were added.
+
+### Verification and open checks
+
+- `npm run lint`, `npm run typecheck`, `npm test` (10 tests) and `npm run build` passed. An isolated Next.js development server reproduced the uncached data warning before the fix. Reopening the routes and navigating from sign-in to password recovery produced no such warning after the fix.
+- `npm run test:db` passed with PostgreSQL 18.7. Run as a non-root user with Bash, `psql` and PostgreSQL server tools. Set `PG_BINDIR` to the directory containing `initdb` and `pg_ctl` if needed. The script creates a temporary cluster on a private Unix socket. The CLI checks migration discovery in dry-run mode against that socket. Then `psql` tests the third migration on populated tables and a fresh installation of all three migrations with two seed runs. The script removes the temporary cluster and never uses the application's credentials.
+- The SQL suite checks both tenant directions, anonymous and direct-write denial, membership removal, invalid amounts and quantities, cross-shop references, duplicate submission keys, rollback after failed setup, concurrent onboarding, ledger immutability, stock reversals and competing deductions against the last two packs. The disposable cluster supplies minimal Supabase Auth roles, `auth.users`, `auth.uid()` and `auth.jwt()`.
+- Install Chromium and its dependencies with `npx playwright install --with-deps chromium` in a suitable environment. Run `npm run build` before `npm run test:e2e`. All 24 tests passed at phone, tablet and desktop sizes. Playwright starts the app and a loopback-only Auth and PostgREST HTTP fixture on ports 3210 and 3211. Tests use the real Supabase client with synthetic accounts.
+- Docker was unavailable in the development environment. Live Supabase Auth email delivery, hosted grants, PostgREST schema exposure, session expiry and a complete two-owner run against the Supabase stack remain unverified. No hosted migrations or account changes were made.
+
+## Previous milestone — Mock application shell
+
+The synthetic Sharma Kirana snapshot remains separate from owner sessions. Open `/preview`, `/preview/inventory`, `/preview/udhar` or `/preview/activity` in development. Production builds disable these routes unless `KIRANA_PREVIEW=1` is explicitly set for the isolated browser suite. Leave it unset in deployments.
+
+The preview includes search, filters, detail sheets, sample shortcuts and voice examples without recording or posting. Append `?state=loading`, `?state=empty` or `?state=error` to a preview URL to inspect fallback states. These switches never enable sample data on protected routes.
 
 ## Starting point
 
 At the documentation baseline the repository contains a Next.js 16.5.3 App Router starter, React 19.3.1, strict TypeScript, Tailwind CSS v4, a shadcn Base UI button and npm lockfile. Cache Components and partial prefetching are enabled. The starter page, metadata and theme are placeholders. There are no application migrations, business modules, AI integrations or test suites yet.
 
-The starter provided `npm run dev`, `npm run lint`, `npm run build` and `npm run start`. The mock milestone added the checks above. Read the relevant installed Next.js guides before changing framework code.
+The starter provided `npm run dev`, `npm run lint`, `npm run build` and `npm run start`. The mock and owner milestones added the checks above. Read the relevant installed Next.js guides before changing framework code.
 
 ## Delivery rules
 
@@ -36,6 +61,8 @@ The starter provided `npm run dev`, `npm run lint`, `npm run build` and `npm run
 - Record the executed checks and remaining limitations. Keep credentials, real shop data and customer media out of version control, test fixtures and logs.
 
 ## Phase 0 — Establish the development baseline
+
+Environment validation and test tooling are in place. Full-stack verification and shared transaction calculations remain open.
 
 **Prerequisite** — The existing npm starter and access to a disposable Supabase environment.
 
@@ -47,6 +74,8 @@ The starter provided `npm run dev`, `npm run lint`, `npm run build` and `npm run
 **Exit gate** — A clean checkout can run the documented checks. A smoke test renders the app. Tests reject malformed money, demonstrate exact paise conversion and verify India-local midnight. Missing required configuration fails safely without printing secrets.
 
 ## Phase 1 — Owner access and mobile shell
+
+Owner access and the mobile shell are implemented. Live-service and device checks, PWA installation and online connectivity feedback remain open.
 
 **Prerequisite** — Phase 0 and the owner, sign-in and business-day decisions.
 
@@ -60,7 +89,7 @@ The starter provided `npm run dev`, `npm run lint`, `npm run build` and `npm run
 
 **Prerequisite** — Phase 1 and a confirmed quantity and shortage policy.
 
-- Add products, activity events, inventory movements and idempotency records. Establish the common transactional command pattern, membership checks, deterministic locking and receipt lookup.
+- Use the existing products, activity events, inventory movements and idempotency records. Establish the common transactional command pattern, membership checks, deterministic locking and receipt lookup.
 - Build product search, explicit opening counts, threshold editing, product detail and reasoned count corrections. Derive stock from the movement ledger.
 - Show low-stock results and an entry point to restock. Preserve the difference between disabled alerts and a zero threshold.
 
@@ -70,7 +99,7 @@ The starter provided `npm run dev`, `npm run lint`, `npm run build` and `npm run
 
 **Prerequisite** — Phase 2 and agreed rounding and bill scope.
 
-- Add purchase headers and items with price and label snapshots. Build the reusable line editor, review totals and purchase command.
+- Use the existing purchase headers and items with price and label snapshots. Build the reusable line editor, review totals and purchase command.
 - Recompute totals, validate products and post the purchase, movements, activity and receipt atomically. Include optional supplier and bill details.
 - Support explicit resolution of unknown products and possible duplicate bill references.
 
@@ -80,7 +109,7 @@ The starter provided `npm run dev`, `npm run lint`, `npm run build` and `npm run
 
 **Prerequisite** — Phase 3 and the opening debt and settlement decisions.
 
-- Add customers, sales, sale items, repayments and customer ledger entries. Support customer disambiguation, one opening balance, customer history and outstanding totals.
+- Use the existing customers, sales, sale items, repayments and customer ledger entries. Support customer disambiguation, one opening balance, customer history and outstanding totals.
 - Reuse line review for fully paid, partially paid and fully unpaid sales. Post stock and credit effects together. Add manual repayment review and receipt handling.
 - Reject insufficient stock, invalid amounts and missing credit customers under lock. Show users how to resolve conflicts.
 
