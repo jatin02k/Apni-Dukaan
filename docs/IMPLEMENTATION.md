@@ -1,12 +1,32 @@
 # Kirana Agent implementation roadmap
 
-Use [Product](PRODUCT.md) for journey IDs and acceptance criteria, [Architecture](ARCHITECTURE.md) for data and command contracts, and [AGENTS.md](../AGENTS.md) for repository rules. All phases below are planned work.
+Use [Product](PRODUCT.md) for journey IDs and acceptance criteria, [Architecture](ARCHITECTURE.md) for data and command contracts, and [AGENTS.md](../AGENTS.md) for repository rules.
+
+## Current milestone — Mock application shell
+
+**Complete for UI preview.** The numbered production phases below remain open. This milestone exercises portions of the planned journeys with a fixed, synthetic two-day snapshot of Sharma Kirana. “Today” means 28 December 2026 in this sample. The screens use the same products, customer balances and transactions.
+
+| Route | Working preview |
+| --- | --- |
+| `/` | Daily sales, received amount, new credit, purchases, expenses, repayments, outstanding udhar, low-stock alerts and recent activity |
+| `/inventory` | Product search, stock filters, pack sizes, prices and product details. The bell and low-stock link open `/inventory?filter=low`. |
+| `/udhar` | Customer search, outstanding and settled filters, balances and individual ledger details |
+| `/activity` | Today and yesterday grouped by day, date and transaction filters, and entry details |
+
+The shared shell includes locally bundled DM Sans, design tokens, a persistent bottom navigation bar, a central Voice button and keyboard-accessible dialogs. Voice and transaction shortcuts open illustrative previews only. No microphone access, AI requests, authentication, database, uploads, posting or persistence are connected. PWA installation and verification on physical devices remain open.
+
+### Preview and verification
+
+- Run `npm ci` and `npm run dev` to browse the screens. Append `?state=loading`, `?state=empty` or `?state=error` to any route to hold a preview state. Remove the parameter to exit loading. **View sample data** and **Try again** return to the populated screen. Unmatched searches and filters offer **Clear filters**.
+- Run `npm run lint`, `npm run typecheck` and `npm test`. Vitest covers Indian currency formatting, stock thresholds and reconciliation of the sample totals.
+- Install Chromium and its runtime dependencies with `npx playwright install --with-deps chromium` in a suitable development or CI environment. Run `npm run build` before `npm run test:e2e`. Playwright starts the production server on port 3210 and captures screen previews under `test-results/`.
+- The milestone passed lint, strict type checking, a production build, 3 unit tests and 15 Chromium tests at 360 × 800, 800 × 1024 and 1366 × 900. Browser checks cover navigation, horizontal overflow, control size, keyboard focus, dialogs, search, filters and state recovery. Physical devices, assistive technologies and other browser engines still need verification.
 
 ## Starting point
 
 At the documentation baseline the repository contains a Next.js 16.5.3 App Router starter, React 19.3.1, strict TypeScript, Tailwind CSS v4, a shadcn Base UI button and npm lockfile. Cache Components and partial prefetching are enabled. The starter page, metadata and theme are placeholders. There are no application migrations, business modules, AI integrations or test suites yet.
 
-The available scripts are `npm run dev`, `npm run lint`, `npm run build` and `npm run start`. Introduce and document the test scripts in Phase 0. Read the relevant installed Next.js guides before changing framework code.
+The starter provided `npm run dev`, `npm run lint`, `npm run build` and `npm run start`. The mock milestone added the checks above. Read the relevant installed Next.js guides before changing framework code.
 
 ## Delivery rules
 
@@ -21,7 +41,7 @@ The available scripts are `npm run dev`, `npm run lint`, `npm run build` and `np
 
 - Verify the clean install and baseline checks. Define server-only and browser-safe environment variables, validate configuration with Zod and provide a sanitized example. Require AI credentials only when enabling AI features.
 - Set up Supabase migrations, a restricted server database connection and synthetic fixtures. Keep production credentials out of local and CI test runs.
-- Introduce Vitest, Playwright and scripts for type checking, unit tests, database integration tests and browser tests. Add a mobile viewport to browser coverage. Document how to run each suite.
+- Extend the existing Vitest and Playwright suites to the production flows. Add a database integration test script and document its setup.
 - Establish shared exact money parsing, quantity validation, time boundaries and typed validation errors. Keep these functions independent of the UI.
 
 **Exit gate** — A clean checkout can run the documented checks. A smoke test renders the app. Tests reject malformed money, demonstrate exact paise conversion and verify India-local midnight. Missing required configuration fails safely without printing secrets.
@@ -31,7 +51,7 @@ The available scripts are `npm run dev`, `npm run lint`, `npm run build` and `np
 **Prerequisite** — Phase 0 and the owner, sign-in and business-day decisions.
 
 - Add shops, memberships, access policies and idempotent owner onboarding. Implement sign-in, recovery, sign-out and authenticated request handling.
-- Replace starter content with the mobile shell, navigation and design tokens from [Product](PRODUCT.md#mobile-experience). Add manifest, icons, standalone launch and online connectivity feedback. Introduce working destinations as their phases land. Avoid dead actions.
+- Connect the [mobile shell](PRODUCT.md#mobile-experience) to authenticated shop identity. Add manifest, installation icons, standalone launch and online connectivity feedback. Keep mock data and preview switches out of production shop sessions. Connect each destination as its phase lands.
 - Test permission boundaries on direct reads and server requests. Use request-time rendering for protected content.
 
 **Exit gate · P01** — Two owners see only their shops. Repeated setup is safe. Sign-out and back navigation reveal no previous shop data. The shell works at 360 CSS pixels and launches from a supported phone's home screen over HTTPS.

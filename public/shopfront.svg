@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 225" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <g id="jar" stroke-width="1">
+      <rect x="1" y="2" width="11" height="16" rx="2" fill="#245841"/>
+      <path d="M1 9h11v6q0 3-3 3H4q-3 0-3-3Z" fill="#93ac7e"/>
+      <path d="M1 1h11v2H1zM4 6v4" fill="#ffdf95"/>
+    </g>
+    <g id="shelf">
+      <path d="M0 19h85v3H0Z" fill="#729377"/>
+      <use href="#jar" x="3"/><use href="#jar" x="19"/><use href="#jar" x="35"/>
+      <path d="M54 4h10v15H54Zm12-3h8v18h-8Zm10 5h7v13h-7Z" fill="#c1c58d"/>
+      <path d="M56 7h6m6-2h4m6 5h3M56 10h6"/>
+    </g>
+    <g id="stripe">
+      <path d="M0 0h23l-1 28v3a11 11 0 0 1-22 0Z" fill="#e9dfb5"/>
+      <path d="M0 28h22" stroke="#60785a"/>
+    </g>
+    <g id="wheel">
+      <circle r="26" fill="#104d3a" stroke-width="2.6"/><circle r="23" stroke-width=".8"/>
+      <path d="M-23 0h46M0-23v46M-16-16l32 32m0-32-32 32M-21-9 21 9M-9-21 9 21M9-21-9 21M-21 9 21-9" stroke-width=".55" opacity=".65"/>
+    </g>
+    <g id="leaf">
+      <path d="M0 0Q-4-18 6-28Q15-16 0 0Z" fill="#749a76"/>
+      <path d="M1-3 5-20" stroke="#184e39" stroke-width=".9"/>
+    </g>
+    <g id="packets" stroke-width="1">
+      <path d="M6 0v49"/>
+      <path d="M0 4h12l-1 11H1ZM1 17h12l-1 11H1Zm-2 13h12v11H0Zm1 13h12l-1 11H0Z" fill="#c88c4d"/>
+      <path d="m2 11 7-3m-5 16 6-3M2 37l6-3M2 50l7-3"/>
+    </g>
+    <g id="sack">
+      <path d="M4-32Q17-52 31-32l-2 5q10 16 4 27Q17 3 2 0q-5-10 4-27Z" fill="#929e6a"/>
+      <path d="M4-32q14 4 27 0M6-27h23M7-24l-2 7m24-7 2 7M6-4l8 1"/>
+      <path d="M13-16q5 7 10 0m-10-5q5 8 10 0m-5 0v13"/>
+    </g>
+  </defs>
+  <!-- Neighbouring roofs, wires and evening sun -->
+  <path fill="#28604a" d="M14 201v-37h43v-25h17v-22h12V87h39v16h28v90h232V79h22V63h22v45h31v93Z"/>
+  <circle cx="119" cy="96" r="46" fill="#e4bb70"/>
+  <path d="M35 111h66m-45 5h68m-20 6h28" stroke="#104d3a" stroke-width="3"/>
+  <g stroke="#a0b899" stroke-width="1.4">
+    <path d="M24 64q6-3 12 3 4-9 13-8m22-28q7 0 11 6 5-7 12-6m-38 16q4 0 7 4 3-5 7-5"/>
+    <path d="M22 91h42m-8-7h22M385 46h44m-26-6h38" opacity=".55"/>
+    <path d="M40 141h29v50m-44-42h15v-18h34v-7h36v8h34M84 91V43m-8 7h17m-15 7h11M41 35q4 9 43 15 40 17 92-8M84 57q35 32 83 3" opacity=".55"/>
+  </g>
+  <!-- Shop frame and striped awning -->
+  <g stroke="#cfdbad" stroke-width="1.45">
+    <path d="M144 68h230v129H144Z" fill="#174932"/>
+    <path d="M158 66h204v122H158Z" fill="#103529"/>
+    <path d="M147 104v82m5-81v81m217-83v78m-6-77v85M139 195h241v6H139z" fill="#548066"/>
+    <path d="M149 53V25h219v28Z" fill="#20563e"/>
+    <path d="M145 25h227v5H145zM156 35v13h205V35H156" fill="#69936a"/>
+    <path d="M158 41h38m124 0h38M210 41h92" stroke-width="3"/>
+    <use href="#shelf" x="173" y="101"/><use href="#shelf" x="173" y="126"/>
+    <use href="#shelf" x="260" y="101"/><use href="#shelf" x="260" y="126"/>
+    <path d="M160 92v59m197-58v58M172 147h177v41H172Z" fill="#377057"/>
+    <path d="M166 147h183v6H166z" fill="#dfc588"/>
+    <path d="M181 159h45v24h-45zm52 0h45v24h-45zm52 0h54v24h-54zM189 163h26m25 0h26m26 0h26"/>
+    <use href="#packets" x="157" y="89"/><use href="#packets" x="345" y="88"/>
+    <path d="M149 52h219l16 29v5q-10 17-23 0-12 17-23 0-11 17-23 0-12 17-23 0-12 17-23 0-11 17-23 0-11 17-23 0-11 17-23 0-11 17-23 0-11 17-23 0-12 17-22 0v-5Z" fill="#437c5a"/>
+    <g stroke-width="1">
+      <use href="#stripe" transform="matrix(1 0 -.41 1 169 52)"/>
+      <use href="#stripe" transform="matrix(1 0 -.24 1 209 52)"/>
+      <use href="#stripe" x="247" y="52"/>
+      <use href="#stripe" transform="matrix(1 0 .24 1 287 52)"/>
+      <use href="#stripe" transform="matrix(1 0 .4 1 328 52)"/>
+      <path d="M132 80h252M148 52h220" />
+    </g>
+    <!-- Display and grain sacks -->
+    <use href="#sack" x="299" y="202"/><use href="#sack" x="333" y="200"/>
+    <use href="#sack" transform="translate(320 209) scale(.86)"/>
+    <g fill="#dcb368">
+      <circle cx="183" cy="180" r="7"/><circle cx="196" cy="178" r="7"/><circle cx="209" cy="178" r="7"/>
+      <circle cx="222" cy="180" r="7"/><circle cx="202" cy="167" r="7"/><circle cx="216" cy="169" r="7"/>
+    </g>
+    <path d="M170 181h65v27h-65z" fill="#456843"/>
+    <path d="M170 187h65m-65 7h65m-65 7h65m-59-19v25m53-25v25"/>
+    <!-- Plant pots -->
+    <g transform="translate(411 166)">
+      <use href="#leaf" transform="rotate(-69) scale(1.65)"/><use href="#leaf" transform="rotate(40) scale(1.8)"/>
+      <use href="#leaf" transform="rotate(7) scale(2.3)"/><use href="#leaf" transform="rotate(-32) scale(2)"/>
+      <use href="#leaf" transform="rotate(68) scale(1.5)"/><use href="#leaf" transform="rotate(-15) scale(1.3)"/>
+      <path d="M-19 0h38l-6 34h-26Z" fill="#ba8150"/>
+      <path d="M-21 0h42v6h-42ZM-11 12l3 17" fill="#d5a36a"/>
+    </g>
+    <!-- Roadster bicycle -->
+    <g stroke="#cfdbad" stroke-width="2.3">
+      <use href="#wheel" x="60" y="181"/><use href="#wheel" x="147" y="181"/>
+      <path d="m60 181 29-42 16 42H60l67-44H89m16 44 24-40 18 40m-20-44-5-14 14-1m-47 17-3-8m-9-1h18M46 151h51"/>
+      <path d="M129 131h25l-3 15h-17Z" fill="#4b7355" stroke-width="1.5"/>
+      <path d="M133 136h19m-17 5h16" stroke-width="1"/>
+      <circle cx="105" cy="181" r="7" fill="#104d3a"/><path d="m105 181 7 10h6"/>
+    </g>
+    <path d="M15 208h286m45-6h93m-67 5h22m-182 8h-71m-15-3H84m-46-18H13m400 18h32" opacity=".7"/>
+  </g>
+</svg>
