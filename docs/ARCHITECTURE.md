@@ -140,6 +140,8 @@ Capture one transaction per request. The authenticated media handler checks file
 
 Parse structured output with a Zod discriminated union. Preserve missing fields as unknown and attach issues to specific fields. Reject unsupported or malformed output without writing business data.
 
+For voice, the browser converts a short clip to mono PCM16 WAV. The server verifies the header against the received byte count, authenticates the shop and returns a typed proposal. The browser matches names within the RLS-scoped snapshot. The model never receives the catalogue. Voice purchases use the manual fields for items, supplier and reference. The confirmed command uses the restricted posting adapter, which scopes the activity source to one database call. See [voice configuration and limits](IMPLEMENTATION.md#current-milestone--voice-proposals-p09).
+
 | Proposal kind | Candidate fields, all potentially unresolved |
 | --- | --- |
 | Sale | Product text, quantity, unit, selling price per line, customer text, settlement choice and amount received |

@@ -4,6 +4,8 @@ import { Bell, BookOpen, House, Mic, Package, ScrollText, Store } from "lucide-r
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SignOut } from "@/modules/auth/form";
+import type { Snapshot } from "@/modules/transactions/domain";
+import { VoiceButton } from "@/modules/voice/button";
 import { Details, Sheet } from "./ui";
 
 export function Header({ shop, alerts, low }: {
@@ -44,7 +46,7 @@ const links = [
   { name: "Activity", href: "/activity", icon: ScrollText },
 ];
 
-export function Navigation({ preview = false }: { preview?: boolean }) {
+export function Navigation({ preview = false, shop }: { preview?: boolean; shop?: Snapshot }) {
   const path = usePathname();
   const prefix = preview ? "/preview" : "";
   const items = links.map(({ name, href: route, icon: Icon }) => {
@@ -59,14 +61,13 @@ export function Navigation({ preview = false }: { preview?: boolean }) {
     <nav aria-label="Main" className="bottom-nav">
       <div className="mx-auto grid max-w-3xl grid-cols-5">
         {items.slice(0, 2)}
-        <Sheet title="Voice entry" className="voice" trigger={<><span><Mic size={27} /></span>Voice</>}>
-          {preview ? <>
+        {shop ? <VoiceButton shop={shop} /> :
+          <Sheet title="Voice entry" className="voice" trigger={<><span><Mic size={27} /></span>Voice</>}>
             <p className="text-sm text-muted-foreground">Example voice request</p>
             <blockquote className="my-3 rounded-xl bg-secondary p-4 font-medium">“Sunita Devi paid back 500 rupees.”</blockquote>
             <Details rows={[["Suggested entry", "Repayment"], ["Customer", "Sunita Devi"], ["Amount", "₹500"]]} />
             <p className="hint">Preview only. The microphone is off and no entry will be saved.</p>
-          </> : <p className="hint">Voice entry is not available yet.</p>}
-        </Sheet>
+          </Sheet>}
         {items.slice(2)}
       </div>
     </nav>

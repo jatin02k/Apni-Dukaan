@@ -16,7 +16,14 @@ export type Start = { kind: Kind; product?: string; customer?: string };
 export type Draft = {
   kind: Kind;
   fields: Record<string, string>;
-  lines: { product: string; price: string; quantity: string }[];
+  customerCandidates?: string[];
+  lines: {
+    product: string;
+    price: string;
+    quantity: string;
+    candidates?: string[];
+    spokenUnit?: string | null;
+  }[];
 };
 export const emptyLine = { product: "", price: "", quantity: "" };
 export function newDraft(start: Start): Draft {

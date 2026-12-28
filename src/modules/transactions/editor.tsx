@@ -4,6 +4,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { useRef, useState, useTransition } from "react";
 import { X } from "lucide-react";
 import { Details } from "@/modules/shop/ui";
+import type { VoiceDraft } from "../voice/resolve";
 import { post } from "./actions";
 import { amount, rupees, stockLabel, type Kind, type Snapshot } from "./domain";
 import {
@@ -26,6 +27,26 @@ const names: Record<Kind, string> = {
   product: "product",
   customer: "customer",
 };
+
+function options<T extends { id: string }>(
+  items: T[],
+  matches: string[] | undefined,
+  label: (item: T) => string,
+) {
+  const option = (item: T) => (
+    <option key={item.id} value={item.id}>
+      {label(item)}
+    </option>
+  );
+  if (!matches?.length) return items.map(option);
+  const ids = new Set(matches);
+  return (
+    <>
+      <optgroup label="Possible matches">{items.filter((i) => ids.has(i.id)).map(option)}</optgroup>
+      {items.filter((i) => !ids.has(i.id)).map(option)}
+    </>
+  );
+}
 
 function OrderLines({
   draft,
@@ -59,14 +80,20 @@ function OrderLines({
               <select
                 required
                 value={line.product}
-                onChange={(e) => update({ product: e.target.value, price: "", quantity: "" })}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  const unit = shop.products.find((p) => p.id === id)?.unit;
+                  const keep =
+                    !line.product && line.candidates && (!line.spokenUnit || line.spokenUnit === unit);
+                  update(keep ? { product: id } : { product: id, price: "", quantity: "" });
+                }}
               >
                 <option value="">Choose product</option>
-                {shop.products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} · {stockLabel(p.stock, p.unit)} left
-                  </option>
-                ))}
+                {options(
+                  shop.products,
+                  line.candidates,
+                  (p) => p.name + " · " + stockLabel(p.stock, p.unit) + " left",
+                )}
               </select>
             </label>
             <div className="grid grid-cols-2 gap-3">
@@ -242,11 +269,7 @@ function Fields({
             Customer
             <select required value={f.customer ?? ""} onChange={(e) => set("customer", e.target.value)}>
               <option value="">Choose customer</option>
-              {shop.customers.map((c) => (
-                <option value={c.id} key={c.id}>
-                  {customerLabel(c)}
-                </option>
-              ))}
+              {options(shop.customers, draft.customerCandidates, customerLabel)}
             </select>
           </label>
           {customer && <p className="hint">Outstanding {rupees(customer.balance)}</p>}
@@ -268,13 +291,17 @@ export function Editor({
   shop,
   close,
   saved,
+  voice,
+  restart,
 }: {
   start: Start;
   shop: Snapshot;
   close: () => void;
   saved: (message: string) => void;
+  voice?: VoiceDraft;
+  restart?: () => void;
 }) {
-  const [draft, setDraft] = useState(() => newDraft(start));
+  const [draft, setDraft] = useState(() => voice?.draft ?? newDraft(start));
   const [parent, setParent] = useState<Draft>();
   const [intent, setIntent] = useState<Review & { key: string }>();
   const [error, setError] = useState("");
@@ -313,7 +340,13 @@ export function Editor({
     }
     lock.current = true;
     transition(async () => {
-      const result = await post({ shop: shop.shop, key: intent.key, body: intent.body }).catch(() => ({
+      const result = await post({
+        shop: shop.shop,
+        key: intent.key,
+        body: intent.body,
+        source: voice && !parent ? "voice" : "manual",
+        confirmed: true,
+      }).catch(() => ({
         status: "unknown" as const,
       }));
       lock.current = false;
@@ -349,7 +382,7 @@ export function Editor({
         <Dialog.Popup ref={popup} className="sheet wrap-anywhere" tabIndex={-1}>
           <div className="mb-4 flex items-center justify-between gap-2">
             <Dialog.Title className="text-xl font-bold">
-              {intent ? "Review" : "New"} {name}
+              {intent ? "Review" : voice && !parent ? "Voice draft ·" : "New"} {name}
             </Dialog.Title>
             {!unknown && (
               <Dialog.Close className="icon-button" disabled={pending} aria-label="Close">
@@ -357,6 +390,19 @@ export function Editor({
               </Dialog.Close>
             )}
           </div>
+          {voice && !parent && !intent && (
+            <div className="hint mb-3">
+              <p className="font-semibold">Check what you said before saving.</p>
+              <ul className="list-disc pl-4">
+                {voice.questions.map((q, i) => (
+                  <li key={i}>{q}</li>
+                ))}
+              </ul>
+              <button className="text-action" onClick={restart}>
+                Start over
+              </button>
+            </div>
+          )}
           {notice && (
             <p className="hint mb-3" role="status">
               {notice}

@@ -56,7 +56,7 @@ async function WorkspaceContent({ screen }: WorkspaceProps) {
       <main id="main" tabIndex={-1} className="frame outline-none">
         <ShopScreens key={shop.id} data={result.data} screen={screen} owner={email} />
       </main>
-      <Navigation />
+      <Navigation key={shop.id} shop={result.data} />
     </>
   );
 }

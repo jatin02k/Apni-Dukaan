@@ -2,7 +2,30 @@
 
 Use [Product](PRODUCT.md) for journey IDs and acceptance criteria, [Architecture](ARCHITECTURE.md) for data and command contracts, and [AGENTS.md](../AGENTS.md) for repository rules.
 
-## Current milestone — Manual transactions and live shop screens
+## Current milestone — Voice proposals (P09)
+
+**Implemented locally.** An owner can dictate one sale, purchase, operating expense or repayment. Voice opens the microphone controls and manual shortcuts. The preview remains a static example. This milestone stops before bill extraction.
+
+### Capture and confirmation
+
+1. On HTTPS or localhost, tap Voice and then Start recording. The dialog explains that Stop and send shares the clip with Google Gemini. Cancel, closing the dialog, leaving the page or reaching 30 seconds discards an unsent clip. A request already sent to the provider cannot be recalled. The app does not persist recordings or raw transcripts.
+2. The [voice endpoint](../src/app/api/voice/route.ts) verifies the owner, shop and request origin. It accepts 0.25–30 seconds of 16 kHz mono PCM16 WAV (960,044 bytes maximum). The initial limits are six attempts per owner per minute per server process and a 15-second model timeout with no automatic retries. Process restarts and multiple instances affect the quota. Set provider spending limits before rollout.
+3. [Gemini](../src/modules/voice/gemini.ts) receives the clip and extraction instructions. The [strict proposal schema](../src/modules/voice/proposal.ts) permits up to 20 order lines and nullable spoken fields. It has no execution flags, tools or database identifiers. Unsupported, multiple and unclear requests prompt another attempt. Denied access, invalid responses and timeouts leave manual entry available.
+4. The [resolver](../src/modules/voice/resolve.ts) uses the current shop snapshot. A unique, complete name can be selected automatically. Partial and ambiguous matches need a choice. Unstated prices stay blank until entered or an offered selling price is chosen. Check units, quantities, payment terms and customer. Start over discards the draft. Adding a new product or customer requires separate manual confirmation.
+5. Review the stock and money effects, then tap Confirm. Edits require a new review. The same server action validates the command and checks the shop again. The [voice migration](../supabase/migrations/20261228170035_voice_entry_source.sql) gives manual and voice submissions separate private functions owned by the RLS-restricted writer. Each passes a fixed source to one atomic implementation. It rejects a source in the payload, preserves existing manual fingerprints and includes the voice source in voice fingerprints. The database rechecks stock, customer balances and submission keys. A retry after an uncertain response uses the original key.
+
+### Local verification
+
+- `npm run typecheck`, `npm run lint`, `npm run build` and all 33 Vitest tests passed. The tests exercise the SDK request, wrong-shop access, malformed audio, unexpected proposal fields, timeout handling, microphone cleanup and unresolved or inconsistent transaction details.
+- `npm run test:workflows` passed on disposable PostgreSQL and Chromium. The database suite verified fresh setup, upgrading with manual records, restricted access, duplicate receipts, concurrency and isolation. All 36 browser tests passed across mobile, tablet and desktop layouts. The voice journey checks that an ambiguous udhar sale stays unsaved through correction and review, a double confirmation posts once and Activity shows the voice source.
+
+### Configuration and outstanding verification
+
+- Install dependencies with `npm ci`. Configure the server-only `APNI_DUKAAN_GEMINI_KEY` or `GOOGLE_GENERATIVE_AI_API_KEY`. The provisional default is [Gemini 3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite). Override `GEMINI_MODEL` with a model supporting [audio input](https://ai.google.dev/gemini-api/docs/audio) and [structured output](https://ai-sdk.dev/docs/ai-sdk-core/generating-structured-data). Never use a public key variable. Manual workflows remain independent of Gemini.
+- Hosted Supabase rejected the original function-level `SET kirana.entry_source` with SQLSTATE 42501. Before retrying, the migration was absent from history, the activity default remained `manual` and the voice function was absent. The corrected migration passed fresh installation and upgrade checks on isolated Supabase Postgres 17.12. After deployment, all six versions matched, the CLI dry run was empty and the hosted function bodies and grants matched the tested definitions. RLS policies, constraints and triggers were unchanged. Posting requires the restricted `KIRANA_DATABASE_URL` described below.
+- The automated suite uses synthetic Chromium audio, a simulated Gemini HTTP response and disposable PostgreSQL. Before a pilot, confirm provider retention terms, test real microphones and browsers, and measure Hindi, Hinglish and English recognition, latency and cost on consented or synthetic speech. Matching does not translate or transliterate names across scripts.
+
+## Previous milestone — Manual transactions and live shop screens
 
 **Implemented and tested locally.** This delivery covers manual purchases, sales, full and partial udhar, repayments, operating expenses and counted stock adjustments. It also supplies product and customer creation for new shops. The original roadmap below spreads these features across P02–P07. This milestone stops before reversal entry, voice or bill extraction.
 
@@ -16,7 +39,7 @@ Use [Product](PRODUCT.md) for journey IDs and acceptance criteria, [Architecture
 
 ### Deployment requirements
 
-1. The [manual transaction migration](../supabase/migrations/20261228150127_manual_transactions.sql) follows the four hosted versions described below. It is **local only** pending separate approval. Review the linked project's migration list and dry run before deployment. Install the migration before serving the new workspace. Do not seed a hosted project.
+1. The [manual transaction migration](../supabase/migrations/20261228150127_manual_transactions.sql) follows the four hosted versions described below. It was already applied when the voice migration was corrected. Do not replay it or seed a hosted project.
 2. The migration creates `kirana_writer`, a non-login function owner subject to RLS, and `kirana_app`, a restricted login with no password in source control. Provision a strong password for only `kirana_app` through the environment's secure database administration process. Set the server-only `KIRANA_DATABASE_URL` to its PostgreSQL pooler URI with the project-specific username `kirana_app.<project-ref>`, URL-encoded password, host, port and database, without query parameters. Keep it out of browser variables, logs and version control. Remote connections require verified TLS. The [server adapter](../src/lib/server/posting.ts) disables prepared statements for transaction pooling. Never use the admin or service role for posting.
 3. The [Server Action](../src/modules/transactions/actions.ts) verifies the owner and current shop, validates the payload with Zod and calls only `private.post_transaction`. The command rechecks membership, serializes each submission key, compares the normalized payload fingerprint and returns the original event UUID for retries. It locks products in ID order before the customer, recomputes rounded lines and commits the header, lines, signed movements, credit effects, activity and receipt together. No browser role has access to the posting command. The server login is trusted to supply only the verified actor.
 

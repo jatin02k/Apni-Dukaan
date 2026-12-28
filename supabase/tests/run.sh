@@ -32,6 +32,10 @@ sql -c 'begin; set local role kirana_migrator' \
   -f migrations/20261228101707_inventory_ledger_integrity.sql -c 'rollback'
 echo "Seeded schema upgrade passed"
 for migration in migrations/*.sql; do
+  if [[ "$migration" == migrations/20261228170035_voice_entry_source.sql ]]; then
+    # Exercise the upgrade over existing manual events before the fresh install.
+    sql -f tests/voice_upgrade.sql
+  fi
   sql -1 -f "$migration"
 done
 sql -f seed.sql
@@ -39,6 +43,8 @@ sql -f seed.sql
 sql -c 'begin' -f tests/onboarding.sql -c 'rollback'
 sql -f tests/isolation.sql
 sql -f tests/transactions.sql
+sql -f tests/voice.sql
+echo "Voice activity upgrade, grants and retry checks passed"
 # Race two first requests. One holds its transaction open while the other starts.
 actor=00000000-0000-4000-8000-000000000003
 sql -c "insert into auth.users(id) values ('$actor')"

@@ -31,11 +31,12 @@ function database() {
   return connection;
 }
 
-export async function commit(actor: string, { shop, key, body }: Submission) {
+export async function commit(actor: string, { shop, key, body, source }: Submission) {
   const sql = database();
   if (!sql) return null;
+  const command = source === "voice" ? sql`private.post_voice_transaction` : sql`private.post_transaction`;
   const [result] = await sql<{ receipt: string }[]>`
-    select private.post_transaction(${actor}::uuid, ${shop}::uuid, ${key}::uuid,
+    select ${command}(${actor}::uuid, ${shop}::uuid, ${key}::uuid,
       ${JSON.stringify(body)}::text::jsonb) as receipt`;
   return result.receipt;
 }

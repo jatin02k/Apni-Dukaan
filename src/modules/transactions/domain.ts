@@ -141,7 +141,18 @@ export const command = z
 
 export type Command = z.infer<typeof command>;
 export type Kind = Command["kind"];
-export const submission = z.strictObject({ shop: id, key: id, body: command });
+export const submission = z
+  .strictObject({
+    shop: id,
+    key: id,
+    body: command,
+    confirmed: z.literal(true),
+    source: z.enum(["manual", "voice"]),
+  })
+  .refine(
+    ({ source, body }) =>
+      source === "manual" || ["sale", "purchase", "expense", "repayment"].includes(body.kind),
+  );
 export type Submission = z.infer<typeof submission>;
 
 const integer = z.string().regex(/^-?\d+$/);

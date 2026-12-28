@@ -18,6 +18,8 @@ export default defineConfig({
       NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:3211",
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_fixture",
       APP_URL: baseURL,
+      APNI_DUKAAN_GEMINI_KEY: "",
+      GOOGLE_GENERATIVE_AI_API_KEY: "",
       KIRANA_PREVIEW: "1",
       KIRANA_DATABASE_URL: process.env.KIRANA_TEST_SOCKET ? "postgres://kirana_app@localhost/postgres" : "",
       KIRANA_TEST_SOCKET: process.env.KIRANA_TEST_SOCKET ?? "",
