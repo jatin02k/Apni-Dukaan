@@ -19,6 +19,8 @@ export default defineConfig({
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_fixture",
       APP_URL: baseURL,
       KIRANA_PREVIEW: "1",
+      KIRANA_DATABASE_URL: process.env.KIRANA_TEST_SOCKET ? "postgres://kirana_app@localhost/postgres" : "",
+      KIRANA_TEST_SOCKET: process.env.KIRANA_TEST_SOCKET ?? "",
     },
     command: "npm run start -- --hostname 127.0.0.1 --port 3210",
     url: baseURL,

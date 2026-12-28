@@ -18,7 +18,8 @@ declare
 begin
   for n in 1..2 loop
     owner_id := ('00000000-0000-4000-8000-00000000000' || n)::uuid;
-    perform set_config('request.jwt.claims', json_build_object('sub',owner_id)::text, true);
+    perform set_config('request.jwt.claims',
+      json_build_object('sub',owner_id,'role','authenticated','is_anonymous',false)::text, true);
     select id into strict shop from public.shops;
     if (select user_id from public.shop_memberships) <> owner_id then raise exception 'Wrong membership'; end if;
     if public.onboard_shop('Ignored') <> shop then raise exception 'Repeated setup'; end if;
@@ -52,7 +53,7 @@ begin
       raise exception 'Direct writes allowed';
     exception when insufficient_privilege then null; end;
   end loop;
-  perform set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000099","is_anonymous":true}',true);
+  perform set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000099","role":"authenticated","is_anonymous":true}',true);
   begin
     perform public.onboard_shop('Guest shop');
     raise exception 'Anonymous auth user created a shop';
@@ -63,7 +64,7 @@ begin
     perform public.onboard_shop('Unverified');
     raise exception 'Unverified setup allowed';
   exception when insufficient_privilege then null; end;
-  perform set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000099"}',true);
+  perform set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000099","role":"authenticated","is_anonymous":false}',true);
   begin
     perform public.onboard_shop('Orphan');
     raise exception 'Missing auth user allowed';
@@ -186,7 +187,7 @@ $$;
 -- Use a new shop because historical activity deliberately references the posting membership.
 insert into auth.users(id) values ('00000000-0000-4000-8000-000000000004');
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000004"}';
+set local request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000004","role":"authenticated","is_anonymous":false}';
 select public.onboard_shop('  New shop  ') as new_shop_id \gset
 reset role;
 insert into public.products(shop_id,name,unit) values (:'new_shop_id','Rice','kg');

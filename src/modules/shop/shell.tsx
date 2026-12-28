@@ -6,9 +6,10 @@ import { usePathname } from "next/navigation";
 import { SignOut } from "@/modules/auth/form";
 import { Details, Sheet } from "./ui";
 
-export function Header({ shop, alerts }: {
+export function Header({ shop, alerts, low }: {
   shop: { name: string; date: string; owner: string };
   alerts?: number;
+  low?: number;
 }) {
   const preview = alerts !== undefined;
   return (
@@ -21,8 +22,8 @@ export function Header({ shop, alerts }: {
             <span className="block text-xs leading-5 text-muted-foreground sm:text-sm">{shop.date}</span>
           </span>
         </Link>
-        {preview && <Link className="icon-button relative rounded-full border bg-card" href="/preview/inventory?filter=low"
-          aria-label={alerts + " low stock alerts"}>
+        {(preview || !!low) && <Link className="icon-button relative rounded-full border bg-card" href={preview ? "/preview/inventory?filter=low" : "/inventory?filter=low"}
+          aria-label={(alerts ?? low) + " low stock alerts"}>
           <Bell size={21} />
           <span className="absolute top-2 right-2 size-2.5 rounded-full border-2 border-white bg-[#ce6d32]" />
         </Link>}

@@ -1,6 +1,20 @@
 // Loopback-only HTTP contract fixture. Real RLS and SQL run separately in test:db.
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
+import postgres from "postgres";
+
+// Only the disposable test:db cluster may be used by this HTTP adapter.
+const socket = process.env.KIRANA_TEST_SOCKET;
+const db = socket && postgres({ path:socket, user:"postgres", database:"postgres", ssl:false });
+async function rpc(account, callback) {
+  return db.begin(async sql => {
+    await sql`set local role authenticated`;
+    const claims = {sub:account.user.id, role:"authenticated", is_anonymous:false};
+    await sql`select set_config('request.jwt.claims',${JSON.stringify(claims)},true)`;
+    const [row] = await callback(sql);
+    return row.result;
+  });
+}
 
 const users = new Map();
 const sessions = new Map();
@@ -29,6 +43,7 @@ createServer(async (req, res) => {
 
   if (pathname === "/auth/v1/signup") {
     const account = { user: { id: randomUUID(), email: body.email, aud: "authenticated" }, password: body.password };
+    if (db) await db`insert into auth.users(id) values (${account.user.id})`;
     users.set(body.email, account);
     if (body.email.startsWith("confirm-")) {
       codes.set(body.email, account);
@@ -65,8 +80,20 @@ createServer(async (req, res) => {
   if (pathname === "/rest/v1/shops") return finish(account.shop ? [account.shop] : []);
   if (pathname === "/rest/v1/rpc/onboard_shop") {
     if (Object.keys(body).join() !== "shop_name") return finish({}, 400);
-    account.shop ??= { id: randomUUID(), name: body.shop_name };
+    const id = db ? await rpc(account, sql => sql`select public.onboard_shop(${body.shop_name}) as result`) : randomUUID();
+    account.shop ??= { id, name: body.shop_name };
     return finish(account.shop.id);
+  }
+  if (account.shop && pathname === "/rest/v1/rpc/shop_snapshot") {
+    if (db) return finish(await rpc(account, sql => sql`select public.shop_snapshot() as result`));
+    return finish({shop:account.shop.id,today:new Date().toISOString().slice(0,10),
+      totals:{sales:"0",received:"0",credit:"0",repayments:"0",purchases:"0",expenses:"0"},
+      products:[], customers:[], entries:[]});
+  }
+  if (db && account.shop && pathname === "/rest/v1/rpc/shop_activity") {
+    return finish(await rpc(account, sql => sql`select public.shop_activity(${body.page_offset},
+      ${body.day_filter ?? null},${body.kind_filter ?? null},${body.product_filter ?? null},
+      ${body.customer_filter ?? null}) as result`));
   }
   if (account.shop && searchParams.get("shop_id") === "eq." + account.shop.id) return finish([]);
   finish({}, 404);

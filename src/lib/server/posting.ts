@@ -1,0 +1,41 @@
+import "server-only";
+import postgres from "postgres";
+import type { Submission } from "@/modules/transactions/domain";
+
+let connection: ReturnType<typeof postgres> | undefined;
+
+function database() {
+  if (connection) return connection;
+  const url = process.env.KIRANA_DATABASE_URL;
+  if (!url || !URL.canParse(url)) return null;
+  const target = new URL(url);
+  if (
+    !/^postgres(ql)?:$/.test(target.protocol) ||
+    !/^kirana_app(\.[a-z0-9]+)?$/.test(target.username) ||
+    target.search ||
+    target.hash
+  )
+    return null;
+  const local = ["localhost", "127.0.0.1"].includes(target.hostname);
+  const socket = local && process.env.KIRANA_TEST_SOCKET;
+  connection = postgres(url, {
+    max: 3,
+    prepare: false,
+    connect_timeout: 8,
+    idle_timeout: 20,
+    query_timeout: 15,
+    ssl: local ? false : { rejectUnauthorized: true },
+    ...(socket ? { path: socket } : {}),
+    onnotice: () => {},
+  });
+  return connection;
+}
+
+export async function commit(actor: string, { shop, key, body }: Submission) {
+  const sql = database();
+  if (!sql) return null;
+  const [result] = await sql<{ receipt: string }[]>`
+    select private.post_transaction(${actor}::uuid, ${shop}::uuid, ${key}::uuid,
+      ${JSON.stringify(body)}::text::jsonb) as receipt`;
+  return result.receipt;
+}

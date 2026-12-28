@@ -8,6 +8,12 @@ create function auth.jwt() returns jsonb language sql stable as
 create function auth.uid() returns uuid language sql stable as
   $$select (auth.jwt()->>'sub')::uuid$$;
 grant usage on schema auth to anon, authenticated;
+-- Model a hosted migration role that can reference Auth but cannot delegate it.
+create role kirana_migrator nologin createrole;
+grant create on database postgres to kirana_migrator;
+grant create on schema public to kirana_migrator;
+grant usage on schema auth to kirana_migrator;
+grant references on auth.users to kirana_migrator;
 -- Simulate a project that auto-grants new public tables to both API roles.
 alter default privileges in schema public grant all on tables to anon, authenticated;
 alter default privileges in schema public grant execute on functions to anon, authenticated;

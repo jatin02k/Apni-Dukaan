@@ -191,3 +191,19 @@
     .screen [aria-pressed] { padding-inline: 10px; font-size: 13px; }
   }
 }
+
+@layer components {
+  .entry-fields { @apply grid gap-3; }
+  .entry-fields label { @apply block min-w-0 text-sm font-semibold; }
+  .entry-fields :is(input,select) {
+    @apply mt-1 block min-h-12 w-full min-w-0 rounded-xl border bg-background px-3 text-base font-normal;
+  }
+  .save-entry { @apply min-h-11 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-60; }
+  .text-action { @apply inline-flex min-h-11 items-center px-1 text-sm font-semibold text-primary hover:underline; }
+  .panel details + details { @apply border-t; }
+  .panel summary { @apply cursor-pointer; }
+  .panel summary::-webkit-details-marker { display:none; }
+  .panel details[open] > summary .arrow { transform: rotate(90deg); }
+  .summary :is(dt,dd,strong), .stock { overflow-wrap:anywhere; }
+  .summary dl > div { min-width:0; }
+}

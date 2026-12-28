@@ -21,9 +21,14 @@ sql -f tests/bootstrap.sql
 export SUPABASE_TELEMETRY_DISABLED=1
 socket_url="postgresql://postgres@localhost/postgres?host=$work&sslmode=disable"
 supabase db push --dry-run --skip-vault --remote="$socket_url" --workdir ..
-# Exercise the upgrade with existing data, then discard it before the clean install.
-sql -c 'begin' -f migrations/20261228000100_shop_ownership.sql \
-  -f migrations/20261228000200_shop_records.sql -f seed.sql \
+# Reproduce the SQL Editor install without grant options on auth. Run the
+# correction as that same non-superuser, before any inventory triggers exist.
+sql -c 'begin; set local role kirana_migrator' \
+  -f migrations/20261228000100_shop_ownership.sql \
+  -f migrations/20261228000200_shop_records.sql -c 'reset role' -f seed.sql \
+  -f tests/before_onboarding_fix.sql -c 'set local role kirana_migrator' \
+  -f migrations/20261228000300_onboarding_identity.sql -c 'reset role' \
+  -f tests/onboarding.sql -c 'set local role kirana_migrator' \
   -f migrations/20261228101707_inventory_ledger_integrity.sql -c 'rollback'
 echo "Seeded schema upgrade passed"
 for migration in migrations/*.sql; do
@@ -31,12 +36,14 @@ for migration in migrations/*.sql; do
 done
 sql -f seed.sql
 sql -f seed.sql
+sql -c 'begin' -f tests/onboarding.sql -c 'rollback'
 sql -f tests/isolation.sql
+sql -f tests/transactions.sql
 # Race two first requests. One holds its transaction open while the other starts.
 actor=00000000-0000-4000-8000-000000000003
 sql -c "insert into auth.users(id) values ('$actor')"
 onboard() {
-  sql -c "begin; set local role authenticated; set local request.jwt.claims = '{\"sub\":\"$actor\"}';
+  sql -c "begin; set local role authenticated; set local request.jwt.claims = '{\"sub\":\"$actor\",\"role\":\"authenticated\",\"is_anonymous\":false}';
     select public.onboard_shop('Concurrent shop'); select pg_sleep(0.2); commit;"
 }
 onboard > "$work/first" &
@@ -74,3 +81,45 @@ if wait "$first"; then successes=$((successes+1)); fi
 [[ $(sql -c "select sum(quantity_delta) from public.inventory_movements m
   join public.shops s on m.shop_id=s.id where s.name='Sharma Kirana'") == 0 ]]
 echo "Concurrent stock and rollback checks passed"
+
+# Race real posting commands in the second shop. Hold locks across sessions.
+owner_id=00000000-0000-4000-8000-000000000002
+tenant=$(sql -c "select shop_id from public.shop_memberships where user_id='$owner_id'")
+product=$(sql -c "select id from public.products where shop_id='$tenant'")
+customer=$(sql -c "select id from public.customers where shop_id='$tenant'")
+post_entry() {
+  sql -c "begin; set local role kirana_app;
+    select private.post_transaction('$owner_id','$tenant',$1,'$2'::jsonb);
+    select pg_sleep(0.2); commit;"
+}
+race_post() {
+  local payload=$1 failure=$2 successes=0 first
+  post_entry 'gen_random_uuid()' "$payload" > "$work/a" 2>&1 &
+  first=$!
+  if post_entry 'gen_random_uuid()' "$payload" > "$work/b" 2>&1; then successes=$((successes+1)); fi
+  if wait "$first"; then successes=$((successes+1)); fi
+  [[ $successes == 1 ]] && grep -q "$failure" "$work/a" "$work/b" || {
+    cat "$work/a" "$work/b" >&2
+    exit 1
+  }
+}
+key="'00000000-0000-4000-8000-000000000099'"
+expense='{"kind":"expense","description":"Test","total":"100"}'
+post_entry "$key" "$expense" > "$work/a" &
+first=$!
+post_entry "$key" "$expense" > "$work/b"
+wait "$first"
+cmp "$work/a" "$work/b"
+race_post "{\"kind\":\"sale\",\"settlement\":\"paid\",\"total\":\"6000\",\"received\":\"6000\",
+  \"lines\":[{\"product\":\"$product\",\"quantity\":\"2\",\"price\":\"3000\"}]}" 'Insufficient stock'
+race_post "{\"kind\":\"repayment\",\"customer\":\"$customer\",\"total\":\"6000\",\"expected\":\"6000\"}" 'Excess repayment'
+[[ $(sql -c "select sum(quantity_delta) from public.inventory_movements where product_id='$product'") == 0 ]]
+[[ $(sql -c "select sum(delta_paise) from public.customer_ledger_entries where customer_id='$customer'") == 0 ]]
+[[ $(sql -c "select count(*) from public.activity_events where shop_id='$tenant'") == 8 ]]
+echo "Concurrent duplicate submission, last stock and final repayment passed"
+
+if [[ ${1:-} == --browser ]]; then
+  cd ..
+  shift
+  KIRANA_TEST_SOCKET="$work/.s.PGSQL.5432" npm run test:e2e -- "$@"
+fi

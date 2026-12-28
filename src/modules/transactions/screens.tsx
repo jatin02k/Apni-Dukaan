@@ -1,0 +1,291 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import {
+  BookOpen,
+  ChevronRight,
+  HandCoins,
+  PackagePlus,
+  ReceiptIndianRupee,
+  ShoppingBag,
+} from "lucide-react";
+import { Filters, NoResults, SearchBox } from "@/modules/shop/ui";
+import { ActivityRow, Timeline } from "./activity";
+import { Editor } from "./editor";
+import { isLow, milli, rupees, stockLabel, type Snapshot } from "./domain";
+import { customerLabel, type Start } from "./review";
+
+export type Screen = "Home" | "Inventory" | "Udhar" | "Activity";
+type Props = { data: Snapshot; screen: Screen; owner: string };
+const shortcuts = [
+  ["sale", "New sale", ShoppingBag, "green"],
+  ["purchase", "Purchase", PackagePlus, "blue"],
+  ["expense", "Expense", ReceiptIndianRupee, "peach"],
+  ["repayment", "Repayment", HandCoins, "teal"],
+] as const;
+
+function Summary({ data }: { data: Snapshot }) {
+  const { sales, received, credit, purchases, expenses } = data.totals;
+  return (
+    <section aria-label="Daily overview" className="summary">
+      <h1>Today’s sales</h1>
+      <div className="sales-total">
+        <strong>{rupees(sales)}</strong>
+      </div>
+      <dl>
+        {[
+          ["Received", received],
+          ["New udhar", credit],
+          ["Purchases", purchases],
+          ["Expenses", expenses],
+        ].map(([name, value]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{rupees(value)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+export function ShopScreens({ data, screen, owner }: Props) {
+  const params = useSearchParams();
+  const router = useRouter();
+  const [start, setStart] = useState<Start>();
+  const [message, setMessage] = useState("");
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<string>(params.get("filter") === "low" ? "Low stock" : "All");
+  const { products, customers, entries, totals } = data;
+  const low = products.filter(isLow);
+  const borrowers = customers.filter((c) => c.balance !== "0").length;
+  const outstanding = rupees(String(customers.reduce((sum, c) => sum + BigInt(c.balance), BigInt(0))));
+  const inventory = screen === "Inventory";
+  const matches = (text: string) => text.toLowerCase().includes(query.trim().toLowerCase());
+  const visibleProducts = products.filter(
+    (p) =>
+      matches(p.name) && (filter === "All" || (filter === "Low stock" ? isLow(p) : !milli(p.stock))),
+  );
+  const accounts = customers.filter(
+    (c) =>
+      matches(customerLabel(c)) &&
+      (filter === "All" || (filter === "Settled" ? c.balance === "0" : c.balance !== "0")),
+  );
+  const first = entries[0]?.id;
+  const empty = inventory ? !products.length : !customers.length;
+  const noMatch = inventory ? !visibleProducts.length : !accounts.length;
+
+  // Refresh across India-local midnight, including a phone resuming from sleep.
+  useEffect(() => {
+    const midnight = Date.parse(data.today + "T00:00:00+05:30") + 86400000;
+    const refresh = () => {
+      if (Date.now() >= midnight) router.refresh();
+    };
+    const timer = setTimeout(refresh, Math.max(1000, midnight - Date.now() + 500));
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [data.today, router]);
+
+  return (
+    <>
+      {message && (
+        <p role="status" className="hint mb-4 flex items-center justify-between">
+          {message}
+          <button className="text-action" onClick={() => setMessage("")}>
+            Dismiss
+          </button>
+        </p>
+      )}
+      {screen === "Home" ? (
+        <>
+          <Summary data={data} />
+          <section aria-label="Quick actions" className="shortcuts">
+            {shortcuts.map(([kind, label, Icon, color]) => (
+              <button key={kind} className="shortcut" onClick={() => setStart({ kind })}>
+                <span className={"badge-icon " + color}>
+                  <Icon size={21} />
+                </span>
+                {label}
+              </button>
+            ))}
+          </section>
+          <div className="overview">
+            <Link href="/udhar" className="udhar-link">
+              <BookOpen size={22} />
+              <span className="row-text">
+                <strong>Outstanding udhar</strong>
+                <small>
+                  {borrowers} {borrowers === 1 ? "customer" : "customers"} · {rupees(totals.repayments)}{" "}
+                  repaid today
+                </small>
+              </span>
+              <strong className="max-w-[45%] wrap-anywhere text-lg">{outstanding}</strong>
+              <ChevronRight size={18} />
+            </Link>
+            <section className="panel recent">
+              <div className="panel-heading">
+                <h2>Recent activity</h2>
+                <Link href="/activity">View all</Link>
+              </div>
+              {!entries.length && <p className="py-5 text-muted-foreground">No entries yet</p>}
+              {entries.slice(0, 5).map((e) => (
+                <ActivityRow key={e.id} entry={e} owner={owner} />
+              ))}
+            </section>
+            <section className="panel alerts">
+              <div className="panel-heading">
+                <h2>
+                  Low stock <span>{low.length}</span>
+                </h2>
+                <Link href="/inventory?filter=low">View all</Link>
+              </div>
+              {!products.length ? (
+                <button className="text-action" onClick={() => setStart({ kind: "product" })}>
+                  Add your first product
+                </button>
+              ) : (
+                !low.length && <p className="pb-4 text-sm">No low-stock alerts</p>
+              )}
+              {low.slice(0, 5).map((p) => (
+                <Link key={p.id} className="list-row" href={"/inventory?product=" + p.id}>
+                  <span className="row-text">
+                    <strong>{p.name}</strong>
+                  </span>
+                  <span className="stock low">{stockLabel(p.stock, p.unit)} left</span>
+                  <ChevronRight className="arrow" />
+                </Link>
+              ))}
+            </section>
+          </div>
+        </>
+      ) : screen === "Activity" ? (
+        <section className="screen">
+          <h1>Activity</h1>
+          <Timeline shop={data.shop} owner={owner} initial={entries} key={first} />
+        </section>
+      ) : (
+        <section className="screen">
+          <div className="flex items-center justify-between gap-2">
+            <h1>{screen}</h1>
+            <button
+              className="save-entry"
+              onClick={() => setStart({ kind: inventory ? "product" : "customer" })}
+            >
+              {inventory ? "Add product" : "Add customer"}
+            </button>
+          </div>
+          {!inventory && (
+            <dl className="balances">
+              {[
+                ["Outstanding", outstanding],
+                ["Given today", rupees(totals.credit)],
+                ["Repaid today", rupees(totals.repayments)],
+              ].map(([name, value]) => (
+                <div className="min-w-0 wrap-anywhere" key={name}>
+                  <dt>{name}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          <SearchBox
+            label={inventory ? "Search products" : "Search name or phone"}
+            query={query}
+            onChange={setQuery}
+          />
+          <Filters
+            label={screen + " filters"}
+            active={filter}
+            onChange={setFilter}
+            options={
+              inventory ? ["All", "Low stock", "Out of stock"] : ["All", "Outstanding", "Settled"]
+            }
+          />
+          {empty ? (
+            <p className="panel py-8 text-center">
+              {inventory ? "No products yet" : "No customers yet"}
+            </p>
+          ) : noMatch ? (
+            <NoResults
+              reset={() => {
+                setFilter("All");
+                setQuery("");
+              }}
+            />
+          ) : (
+            <div className="panel">
+              {inventory
+                ? visibleProducts.map((p) => (
+                    <details key={p.id} open={params.get("product") === p.id}>
+                      <summary className="list-row">
+                        <span className="row-text">
+                          <strong>{p.name}</strong>
+                          <small>
+                            {p.price ? rupees(p.price) + " / " + p.unit : "No selling price"}
+                          </small>
+                        </span>
+                        <span className={isLow(p) ? "stock low" : "stock"}>
+                          {isLow(p) ? "Low · " : ""}
+                          {stockLabel(p.stock, p.unit)}
+                        </span>
+                        <ChevronRight className="arrow" />
+                      </summary>
+                      <p className="text-sm">
+                        Low stock alert{" "}
+                        {p.threshold === null ? "off" : "at " + p.threshold + " " + p.unit}
+                      </p>
+                      <button
+                        className="text-action mr-3"
+                        onClick={() => setStart({ kind: "adjustment", product: p.id })}
+                      >
+                        Adjust stock
+                      </button>
+                      <Timeline shop={data.shop} owner={owner} product={p.id} key={first} />
+                    </details>
+                  ))
+                : accounts.map((c) => (
+                    <details key={c.id}>
+                      <summary className="list-row">
+                        <span className="row-text">
+                          <strong>{c.name}</strong>
+                          <small>{c.phone || c.id.slice(0, 8)}</small>
+                        </span>
+                        <strong className="max-w-[45%] wrap-anywhere">{rupees(c.balance)}</strong>
+                        <ChevronRight className="arrow" />
+                      </summary>
+                      {c.balance !== "0" && (
+                        <button
+                          className="text-action mr-3"
+                          onClick={() => setStart({ kind: "repayment", customer: c.id })}
+                        >
+                          Record repayment
+                        </button>
+                      )}
+                      <Timeline shop={data.shop} owner={owner} customer={c.id} key={first} />
+                    </details>
+                  ))}
+            </div>
+          )}
+        </section>
+      )}
+      {start && (
+        <Editor
+          start={start}
+          shop={data}
+          close={() => setStart(undefined)}
+          saved={(msg) => {
+            setMessage(msg);
+            setStart(undefined);
+            setFilter("All");
+            setQuery("");
+          }}
+        />
+      )}
+    </>
+  );
+}

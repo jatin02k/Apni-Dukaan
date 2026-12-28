@@ -32,7 +32,7 @@ export async function ownerSession(writable = false) {
   const { data: { user }, error } = await client.auth.getUser();
   if (error && error.status && error.status >= 500) throw new Error("Authentication unavailable.");
   if (!user || user.is_anonymous || !user.email) redirect("/auth");
-  return { client, email: user.email };
+  return { client, actor: user.id, email: user.email };
 }
 
 export async function currentShop() {
