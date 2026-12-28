@@ -9,6 +9,11 @@ const button = (page: Page, name: string) => page.getByRole("button", { name, ex
 
 test.beforeEach(async ({ page }, info) => {
   page.setDefaultTimeout(8000);
+  // No test audio should ever reach a browser vendor's speech service.
+  await page.addInitScript(() => {
+    Object.defineProperty(window,"SpeechRecognition",{configurable:true,writable:true,value:undefined});
+    Object.defineProperty(window,"webkitSpeechRecognition",{configurable:true,writable:true,value:undefined});
+  });
   await page.goto("/auth?mode=signup");
   await page
     .getByLabel("Email address")
@@ -61,24 +66,27 @@ test("discard, invalid output, multi-entry speech and provider failure never pos
     );
   await click("Voice");
   await click("Start recording");
-  await expect(button(page, "Stop and send")).toBeVisible();
+  await expect(button(page, "Stop recording")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect.poll(ended).toBe("ended");
   expect(clips).toBe(0);
 
   await click("Voice");
+  await expect(dialog).toContainText("Live transcription isn’t available");
   async function send() {
     await click("Start recording");
-    await expect(button(page, "Stop and send")).toBeVisible();
+    await expect(button(page, "Stop recording")).toBeVisible();
     await page.waitForTimeout(650);
-    await click("Stop and send");
+    await click("Stop recording");
     await expect.poll(ended).toBe("ended");
+    await click("Send original recording");
   }
   // The production route with a deliberately empty key fails closed.
   const response = page.waitForResponse("**/api/voice");
   await send();
   expect((await response).status()).toBe(502);
   await expect(dialog.getByRole("alert")).toContainText("Couldn’t prepare");
+  await click("Start over");
   await page.route(
     "**/api/voice",
     (route) =>
@@ -96,6 +104,7 @@ test("discard, invalid output, multi-entry speech and provider failure never pos
   );
   await send();
   await expect(dialog.getByRole("alert")).toContainText("Couldn’t prepare");
+  await click("Start over");
   await page.route("**/api/voice", (route) =>
     route.fulfill({ json: { proposal: { kind: "unrecognized", reason: "multiple" } } }),
   );
@@ -158,9 +167,10 @@ test("ambiguous names and price require clarification, review and explicit confi
   await click("Voice");
   async function speak() {
     await click("Start recording");
-    await expect(button(page, "Stop and send")).toBeVisible();
+    await expect(button(page, "Stop recording")).toBeVisible();
     await page.waitForTimeout(650);
-    await click("Stop and send");
+    await click("Stop recording");
+    await click("Send original recording");
     await expect(dialog).toContainText("Which product");
   }
   await speak();
@@ -197,4 +207,105 @@ test("ambiguous names and price require clarification, review and explicit confi
     .click();
   await expect(dialog.getByText("voice", { exact: true })).toBeVisible();
   await expect(dialog).toContainText("₹25");
+});
+
+test("live words are revised, editable and sent only on request", async ({page},info)=>{
+  const click=(name:string)=>button(page,name).click();
+  const dialog=page.getByRole("dialog");
+  const sent:string[]=[];
+  let posts=0;
+  page.on("request",r=>{if(r.headers()["next-action"]) posts++});
+  await page.route("**/api/voice",route=>{
+    sent.push(route.request().postData()!);
+    return sent.length===1 ? route.fulfill({status:502}):
+      route.fulfill({json:{proposal:{kind:"expense",amount:"45",description:"Delivery"}}});
+  });
+  await page.evaluate(()=>{
+    class Speech {
+      lang="";
+      continuous=false;
+      interimResults=false;
+      onresult?: (event:unknown)=>void;
+      onend?:()=>void;
+      start(){
+        if(!this.continuous || !this.interimResults || this.lang!=="hi-IN") throw new Error();
+        this.words("पचास",false);
+        window.addEventListener("revise",()=>this.words("चालीस",false),{once:true});
+      }
+      words(amount:string,isFinal:boolean){
+        this.onresult?.({results:[{0:{transcript:"Delivery के"},isFinal:true},{0:{transcript:amount},isFinal}]});
+      }
+      stop(){
+        setTimeout(()=>{this.words("चालीस रुपये",true);this.onend?.();},80);
+      }
+      abort(){}
+    }
+    Object.assign(window,{SpeechRecognition:Speech});
+  });
+  await click("Voice");
+  await expect(button(page,"Hinglish")).toHaveAttribute("aria-pressed","true");
+  await click("Start recording");
+  await expect(dialog).toContainText("Listening");
+  await expect(dialog).toContainText("पचास");
+  await page.evaluate(()=>window.dispatchEvent(new Event("revise")));
+  await expect(dialog).toContainText("चालीस");
+  await expect(dialog).not.toContainText("पचास");
+  expect(await page.evaluate(async()=>{
+    await document.fonts.ready;
+    return Array.from(document.fonts).some(face=>face.family.includes("Devanagari") && face.status==="loaded");
+  })).toBe(true);
+  await expect(dialog.getByRole("timer")).toContainText("0:01");
+  await expect(dialog.locator("canvas")).toBeVisible();
+  await expect.poll(()=>dialog.locator("canvas").evaluate((c:HTMLCanvasElement)=>{
+    const data=c.getContext("2d")!.getImageData(0,0,c.width,36).data;
+    return data.some(value=>value!==0);
+  })).toBe(true);
+  await page.screenshot({path:info.outputPath("listening.png")});
+  await click("Stop recording");
+  const text=dialog.getByRole("textbox",{name:"Transcript"});
+  await expect(text).toHaveValue("Delivery के चालीस रुपये");
+  await text.fill(" ");
+  await expect(button(page,"Prepare draft from text")).toBeDisabled();
+  const correction="Delivery के 45 रुपये";
+  await text.fill(correction);
+  expect(sent).toHaveLength(0);
+  await page.screenshot({path:info.outputPath("transcript.png")});
+  await click("Prepare draft from text");
+  await expect(dialog.getByRole("alert")).toContainText("Couldn’t prepare");
+  await expect(text).toHaveValue(correction);
+  await click("Prepare draft from text");
+  await expect(dialog).toContainText("Voice draft");
+  expect(sent.map(value=>JSON.parse(value))).toEqual([{transcript:correction},{transcript:correction}]);
+  await click("Review expense");
+  await expect(dialog).toContainText("₹45");
+  await expect(button(page,"Confirm expense")).toBeVisible();
+  await click("Edit");
+  await click("Cancel");
+  expect(posts).toBe(0);
+});
+
+test("prefixed recognition failure leaves a usable audio fallback",async({page})=>{
+  await page.evaluate(()=>{
+    Object.assign(window,{webkitSpeechRecognition:class {
+      lang="";
+      onerror?:(event:unknown)=>void;
+      start(){if(this.lang==="en-IN") this.onerror?.({error:"not-allowed"});}
+      abort(){}
+    }});
+  });
+  const click=(name:string)=>button(page,name).click();
+  const dialog=page.getByRole("dialog");
+  await page.route("**/api/voice",route=>{
+    expect(route.request().headers()["content-type"]).toBe("audio/wav");
+    return route.fulfill({json:{proposal:{kind:"expense",description:"Delivery",amount:"10"}}});
+  });
+  await click("Voice");
+  await click("English");
+  await click("Start recording");
+  await expect(dialog).toContainText("Speech recognition blocked");
+  await page.waitForTimeout(650);
+  await click("Stop recording");
+  await click("Send original recording");
+  await expect(dialog).toContainText("Voice draft");
+  await click("Cancel");
 });

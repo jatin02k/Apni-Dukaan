@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+export const transcriptLimit = 1500;
+export const transcriptInput = z.strictObject({
+  transcript: z.string().trim().min(1).max(transcriptLimit),
+});
+
 // An extraction contains spoken values only. In particular there are no IDs,
 // execution flags, inferred totals, or instructions for the user to run.
 const text = z.string().trim().min(1).max(120).nullable();

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/dm-sans";
+import "@fontsource-variable/noto-sans-devanagari";
 import "./globals.css";
 
 export const metadata: Metadata = {

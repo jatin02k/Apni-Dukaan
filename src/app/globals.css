@@ -3,7 +3,7 @@
 @import "shadcn/tailwind.css";
 
 @theme inline {
-  --font-sans: "DM Sans Variable", Arial, sans-serif;
+  --font-sans: "DM Sans Variable", "Noto Sans Devanagari Variable", Arial, sans-serif;
   --color-background: var(--canvas);
   --color-foreground: var(--ink);
   --color-card: var(--paper);

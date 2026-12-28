@@ -36,23 +36,28 @@ export function encode(samples: Float32Array) {
   return bytes;
 }
 
-export async function readAudio(request: Request) {
+export async function readBounded(request: Request, limit: number) {
   const length = Number(request.headers.get("content-length"));
-  if (!request.body || length > maxBytes) return null;
+  if (!request.body || length > limit) return null;
   const reader = request.body.getReader();
-  const bytes = new Uint8Array(maxBytes);
+  const bytes = new Uint8Array(limit);
   let size = 0;
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
-    if (size + value.length > maxBytes) {
+    if (size + value.length > limit) {
       await reader.cancel();
       return null;
     }
     bytes.set(value, size);
     size += value.length;
   }
-  if (size < headerBytes + rate / 2 || size % 2 || !header(size).every((v, i) => bytes[i] === v))
-    return null;
   return bytes.subarray(0, size);
+}
+
+export async function readAudio(request: Request) {
+  const bytes = await readBounded(request, maxBytes);
+  if (!bytes || bytes.length < headerBytes + rate / 2 || bytes.length % 2 ||
+    !header(bytes.length).every((v, i) => bytes[i] === v)) return null;
+  return bytes;
 }
