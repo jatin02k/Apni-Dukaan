@@ -11,8 +11,16 @@ test.beforeEach(async ({ page }, info) => {
   page.setDefaultTimeout(8000);
   // No test audio should ever reach a browser vendor's speech service.
   await page.addInitScript(() => {
-    Object.defineProperty(window,"SpeechRecognition",{configurable:true,writable:true,value:undefined});
-    Object.defineProperty(window,"webkitSpeechRecognition",{configurable:true,writable:true,value:undefined});
+    Object.defineProperty(window, "SpeechRecognition", {
+      configurable: true,
+      writable: true,
+      value: undefined,
+    });
+    Object.defineProperty(window, "webkitSpeechRecognition", {
+      configurable: true,
+      writable: true,
+      value: undefined,
+    });
   });
   await page.goto("/auth?mode=signup");
   await page
@@ -209,95 +217,126 @@ test("ambiguous names and price require clarification, review and explicit confi
   await expect(dialog).toContainText("₹25");
 });
 
-test("live words are revised, editable and sent only on request", async ({page},info)=>{
-  const click=(name:string)=>button(page,name).click();
-  const dialog=page.getByRole("dialog");
-  const sent:string[]=[];
-  let posts=0;
-  page.on("request",r=>{if(r.headers()["next-action"]) posts++});
-  await page.route("**/api/voice",route=>{
-    sent.push(route.request().postData()!);
-    return sent.length===1 ? route.fulfill({status:502}):
-      route.fulfill({json:{proposal:{kind:"expense",amount:"45",description:"Delivery"}}});
+test("live words are revised, editable and sent only on request", async ({ page }, info) => {
+  const click = (name: string) => button(page, name).click();
+  const dialog = page.getByRole("dialog");
+  const sent: string[] = [];
+  let posts = 0;
+  page.on("request", (r) => {
+    if (r.headers()["next-action"]) posts++;
   });
-  await page.evaluate(()=>{
+  await page.route("**/api/voice", (route) => {
+    sent.push(route.request().postData()!);
+    return sent.length === 1
+      ? route.fulfill({ status: 502 })
+      : route.fulfill({
+          json: { proposal: { kind: "expense", amount: "45", description: "Delivery" } },
+        });
+  });
+  await page.evaluate(() => {
     class Speech {
-      lang="";
-      continuous=false;
-      interimResults=false;
-      onresult?: (event:unknown)=>void;
-      onend?:()=>void;
-      start(){
-        if(!this.continuous || !this.interimResults || this.lang!=="hi-IN") throw new Error();
-        this.words("पचास",false);
-        window.addEventListener("revise",()=>this.words("चालीस",false),{once:true});
+      lang = "";
+      continuous = false;
+      interimResults = false;
+      onresult?: (event: unknown) => void;
+      onend?: () => void;
+      start() {
+        if (!this.continuous || !this.interimResults || this.lang !== "hi-IN") throw new Error();
+        this.words("पचास", false);
+        window.addEventListener("revise", () => this.words("चालीस", false), { once: true });
       }
-      words(amount:string,isFinal:boolean){
-        this.onresult?.({results:[{0:{transcript:"Delivery के"},isFinal:true},{0:{transcript:amount},isFinal}]});
+      words(amount: string, isFinal: boolean) {
+        this.onresult?.({
+          results: [
+            { 0: { transcript: "Delivery के" }, isFinal: true },
+            { 0: { transcript: amount }, isFinal },
+          ],
+        });
       }
-      stop(){
-        setTimeout(()=>{this.words("चालीस रुपये",true);this.onend?.();},80);
+      stop() {
+        setTimeout(() => {
+          this.words("चालीस रुपये", true);
+          this.onend?.();
+        }, 80);
       }
-      abort(){}
+      abort() {}
     }
-    Object.assign(window,{SpeechRecognition:Speech});
+    Object.assign(window, { SpeechRecognition: Speech });
   });
   await click("Voice");
-  await expect(button(page,"Hinglish")).toHaveAttribute("aria-pressed","true");
+  await expect(button(page, "Hinglish")).toHaveAttribute("aria-pressed", "true");
+  await page.screenshot({ path: info.outputPath("voice-start.png") });
   await click("Start recording");
   await expect(dialog).toContainText("Listening");
   await expect(dialog).toContainText("पचास");
-  await page.evaluate(()=>window.dispatchEvent(new Event("revise")));
+  await page.evaluate(() => window.dispatchEvent(new Event("revise")));
   await expect(dialog).toContainText("चालीस");
   await expect(dialog).not.toContainText("पचास");
-  expect(await page.evaluate(async()=>{
-    await document.fonts.ready;
-    return Array.from(document.fonts).some(face=>face.family.includes("Devanagari") && face.status==="loaded");
-  })).toBe(true);
+  expect(
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      return Array.from(document.fonts).some(
+        (face) => face.family.includes("Devanagari") && face.status === "loaded",
+      );
+    }),
+  ).toBe(true);
   await expect(dialog.getByRole("timer")).toContainText("0:01");
   await expect(dialog.locator("canvas")).toBeVisible();
-  await expect.poll(()=>dialog.locator("canvas").evaluate((c:HTMLCanvasElement)=>{
-    const data=c.getContext("2d")!.getImageData(0,0,c.width,36).data;
-    return data.some(value=>value!==0);
-  })).toBe(true);
-  await page.screenshot({path:info.outputPath("listening.png")});
+  await expect
+    .poll(() =>
+      dialog.locator("canvas").evaluate((c: HTMLCanvasElement) => {
+        const data = c.getContext("2d")!.getImageData(0, 0, c.width, 36).data;
+        return data.some((value) => value !== 0);
+      }),
+    )
+    .toBe(true);
+  await page.screenshot({ path: info.outputPath("listening.png") });
   await click("Stop recording");
-  const text=dialog.getByRole("textbox",{name:"Transcript"});
+  const text = dialog.getByRole("textbox", { name: "Transcript" });
   await expect(text).toHaveValue("Delivery के चालीस रुपये");
   await text.fill(" ");
-  await expect(button(page,"Prepare draft from text")).toBeDisabled();
-  const correction="Delivery के 45 रुपये";
+  await expect(button(page, "Prepare draft from text")).toBeDisabled();
+  const correction = "Delivery के 45 रुपये";
   await text.fill(correction);
   expect(sent).toHaveLength(0);
-  await page.screenshot({path:info.outputPath("transcript.png")});
+  await page.screenshot({ path: info.outputPath("transcript.png") });
   await click("Prepare draft from text");
   await expect(dialog.getByRole("alert")).toContainText("Couldn’t prepare");
   await expect(text).toHaveValue(correction);
   await click("Prepare draft from text");
   await expect(dialog).toContainText("Voice draft");
-  expect(sent.map(value=>JSON.parse(value))).toEqual([{transcript:correction},{transcript:correction}]);
+  expect(sent.map((value) => JSON.parse(value))).toEqual([
+    { transcript: correction },
+    { transcript: correction },
+  ]);
   await click("Review expense");
   await expect(dialog).toContainText("₹45");
-  await expect(button(page,"Confirm expense")).toBeVisible();
+  await expect(button(page, "Confirm expense")).toBeVisible();
   await click("Edit");
   await click("Cancel");
   expect(posts).toBe(0);
 });
 
-test("prefixed recognition failure leaves a usable audio fallback",async({page})=>{
-  await page.evaluate(()=>{
-    Object.assign(window,{webkitSpeechRecognition:class {
-      lang="";
-      onerror?:(event:unknown)=>void;
-      start(){if(this.lang==="en-IN") this.onerror?.({error:"not-allowed"});}
-      abort(){}
-    }});
+test("prefixed recognition failure leaves a usable audio fallback", async ({ page }) => {
+  await page.evaluate(() => {
+    Object.assign(window, {
+      webkitSpeechRecognition: class {
+        lang = "";
+        onerror?: (event: unknown) => void;
+        start() {
+          if (this.lang === "en-IN") this.onerror?.({ error: "not-allowed" });
+        }
+        abort() {}
+      },
+    });
   });
-  const click=(name:string)=>button(page,name).click();
-  const dialog=page.getByRole("dialog");
-  await page.route("**/api/voice",route=>{
+  const click = (name: string) => button(page, name).click();
+  const dialog = page.getByRole("dialog");
+  await page.route("**/api/voice", (route) => {
     expect(route.request().headers()["content-type"]).toBe("audio/wav");
-    return route.fulfill({json:{proposal:{kind:"expense",description:"Delivery",amount:"10"}}});
+    return route.fulfill({
+      json: { proposal: { kind: "expense", description: "Delivery", amount: "10" } },
+    });
   });
   await click("Voice");
   await click("English");

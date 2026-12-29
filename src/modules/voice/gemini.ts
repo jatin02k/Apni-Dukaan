@@ -19,8 +19,13 @@ export async function interpret(input: Uint8Array | string, signal: AbortSignal)
   const result = await generateText({
     model: google(process.env.GEMINI_MODEL || "gemini-3.5-flash-lite"),
     system: instructions,
-    messages: [{ role: "user", content: typeof input === "string" ? input :
-      [{ type: "file", data: input, mediaType: "audio/wav" }] }],
+    messages: [
+      {
+        role: "user",
+        content:
+          typeof input === "string" ? input : [{ type: "file", data: input, mediaType: "audio/wav" }],
+      },
+    ],
     output: Output.object({ schema: extraction }),
     abortSignal: signal,
     maxRetries: 0,

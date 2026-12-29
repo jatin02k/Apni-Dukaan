@@ -10,7 +10,7 @@ const provider = vi.fn<typeof fetch>();
 const shop = crypto.randomUUID();
 const origin = "https://kirana.example";
 function send(
-  bytes:BodyInit = encode(new Float32Array(rate)),
+  bytes: BodyInit = encode(new Float32Array(rate)),
   headers: Record<string, string> = {},
   signal?: AbortSignal,
 ) {
@@ -57,24 +57,29 @@ afterEach(() => {
 
 describe("authenticated voice extraction", () => {
   it("sends only the reviewed text through the structured Gemini request", async () => {
-    const output={proposal:{kind:"repayment",customer:"रवि",amount:"40"}};
+    const output = { proposal: { kind: "repayment", customer: "रवि", amount: "40" } };
     model(output);
-    const transcript="रवि ने 40 rupees वापस दिए";
-    const response=await send(JSON.stringify({transcript}),{"content-type":"application/json"});
+    const transcript = "रवि ने 40 rupees वापस दिए";
+    const response = await send(JSON.stringify({ transcript }), { "content-type": "application/json" });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(output);
-    const body=JSON.parse(String(provider.mock.calls[0][1]?.body));
-    expect(body.contents[0].parts).toEqual([{text:transcript}]);
+    const body = JSON.parse(String(provider.mock.calls[0][1]?.body));
+    expect(body.contents[0].parts).toEqual([{ text: transcript }]);
     expect(body.tools).toBeUndefined();
     expect(body.generationConfig.responseJsonSchema.properties.proposal).toBeDefined();
   });
-  it("rejects invalid, oversized or unauthorized transcripts before extraction",async()=>{
-    const headers={"content-type":"application/json"};
-    const valid=JSON.stringify({transcript:"Paid 50"});
-    expect((await send(valid,{...headers,"x-shop-id":crypto.randomUUID()})).status).toBe(403);
-    for(const input of ["{",JSON.stringify({transcript:" "}),JSON.stringify({transcript:"क".repeat(1501)}),
-      JSON.stringify({transcript:"expense",confirmed:true})," ".repeat(6400)+valid]){
-      expect((await send(input,headers)).status).toBe(400);
+  it("rejects invalid, oversized or unauthorized transcripts before extraction", async () => {
+    const headers = { "content-type": "application/json" };
+    const valid = JSON.stringify({ transcript: "Paid 50" });
+    expect((await send(valid, { ...headers, "x-shop-id": crypto.randomUUID() })).status).toBe(403);
+    for (const input of [
+      "{",
+      JSON.stringify({ transcript: " " }),
+      JSON.stringify({ transcript: "क".repeat(1501) }),
+      JSON.stringify({ transcript: "expense", confirmed: true }),
+      " ".repeat(6400) + valid,
+    ]) {
+      expect((await send(input, headers)).status).toBe(400);
     }
     expect(provider).not.toHaveBeenCalled();
   });

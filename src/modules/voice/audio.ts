@@ -57,7 +57,12 @@ export async function readBounded(request: Request, limit: number) {
 
 export async function readAudio(request: Request) {
   const bytes = await readBounded(request, maxBytes);
-  if (!bytes || bytes.length < headerBytes + rate / 2 || bytes.length % 2 ||
-    !header(bytes.length).every((v, i) => bytes[i] === v)) return null;
+  if (
+    !bytes ||
+    bytes.length < headerBytes + rate / 2 ||
+    bytes.length % 2 ||
+    !header(bytes.length).every((v, i) => bytes[i] === v)
+  )
+    return null;
   return bytes;
 }

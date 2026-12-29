@@ -140,7 +140,9 @@ Capture one transaction per request. The authenticated media handler checks file
 
 Parse structured output with a Zod discriminated union. Preserve missing fields as unknown and attach issues to specific fields. Reject unsupported or malformed output without writing business data.
 
-For voice, the browser converts a short clip to mono PCM16 WAV. The server verifies the header against the received byte count, authenticates the shop and returns a typed proposal. The browser matches names within the RLS-scoped snapshot. The model never receives the catalogue. Voice purchases use the manual fields for items, supplier and reference. The confirmed command uses the restricted posting adapter, which scopes the activity source to one database call. See [voice configuration and limits](IMPLEMENTATION.md#current-milestone--voice-proposals-p09).
+For voice, browser speech recognition provides revisable text while MediaRecorder holds a fallback clip in memory. The microphone also feeds the Web Audio waveform. The browser speech service may process audio remotely. Disclose this before recording. On stop, wait briefly for final recognition results and detach the callbacks before editing. Discard local media and text on cancellation.
+
+The owner chooses a single input for the authenticated voice endpoint. Validate a bounded JSON transcript with Zod or verify the mono PCM16 WAV header against the received byte count. Both paths share the same shop check, rate limit and structured extraction. The browser matches names within the RLS-scoped snapshot. The model never receives the catalogue. The confirmed command uses the restricted posting adapter, which scopes the activity source to one database call. See [voice configuration and limits](IMPLEMENTATION.md#current-milestone--voice-proposals-p09).
 
 | Proposal kind | Candidate fields, all potentially unresolved |
 | --- | --- |

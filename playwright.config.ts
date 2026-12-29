@@ -24,7 +24,7 @@ export default defineConfig({
       KIRANA_DATABASE_URL: process.env.KIRANA_TEST_SOCKET ? "postgres://kirana_app@localhost/postgres" : "",
       KIRANA_TEST_SOCKET: process.env.KIRANA_TEST_SOCKET ?? "",
     },
-    command: "npm run start -- --hostname 127.0.0.1 --port 3210",
+    command: `npm run ${process.env.KIRANA_TEST_DEV === "1" ? "dev" : "start"} -- --hostname 127.0.0.1 --port 3210`,
     url: baseURL,
   }],
 });

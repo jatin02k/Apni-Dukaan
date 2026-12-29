@@ -86,7 +86,9 @@ Filter Activity by date and transaction type. Open an entry to see original quan
 
 ### P09 — Speak a transaction
 
-Tap Voice, grant microphone permission, speak one sale, purchase, repayment or expense, then stop. Show the editable interpretation, any uncertain fields and the same review as manual entry. Let the user resolve matches, edit, start over or cancel. Recording stops when the user exits.
+Tap Voice, choose a speaking language when live transcription is available, then tap Start recording. Speak one sale, purchase, repayment or expense. Show a listening indicator, elapsed time and microphone waveform. Distinguish provisional words as they change. Stop opens transcript review. Edit the words and send the text to Gemini, or choose the original recording. If live speech recognition fails, offer audio or typed input. Manual entry remains available without microphone access.
+
+Show the editable interpretation, any uncertain fields and the same review as manual entry. Let the user resolve matches, edit, start over or cancel. Recording stops on exit. Neither stopping nor preparing a draft saves a transaction.
 
 **Pass** — “Ravi ko do packet chai udhar” can propose a credit sale. Multiple Ravis or tea packs require selection. An unstated price requires explicit review of a catalog suggestion or manual entry. Nothing posts until the user confirms. Unsupported requests, unclear speech and multiple transactions in one recording lead to clarification or manual entry.
 

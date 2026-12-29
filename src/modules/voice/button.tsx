@@ -5,7 +5,7 @@ import { Mic } from "lucide-react";
 import { useState } from "react";
 import type { Snapshot } from "../transactions/domain";
 import { Editor } from "../transactions/editor";
-import {Recorder,type Entry} from "./recorder";
+import { Recorder, type Entry } from "./recorder";
 
 export function VoiceButton({ shop }: { shop: Snapshot }) {
   const [open, setOpen] = useState(false);
