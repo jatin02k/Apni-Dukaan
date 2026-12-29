@@ -3,6 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { io } from "next/cache";
 import { redirect } from "next/navigation";
+import { role } from "@/modules/transactions/domain";
 import { z } from "zod";
 import { cookieOptions, supabaseConfig } from "./config";
 
@@ -32,7 +33,7 @@ async function verifiedSession(writable = false) {
   const { data: { user }, error } = await client.auth.getUser();
   if (error && error.status && error.status >= 500) throw new Error("Authentication unavailable.");
   if (error || !user || user.is_anonymous || !user.email) return null;
-  return { client, actor: user.id, email: user.email };
+  return { client, actor: user.id, email: user.email, confirmed: !!user.email_confirmed_at };
 }
 
 export async function ownerSession(writable = false) {
@@ -43,9 +44,14 @@ export async function shopSession(writable = false) {
   const session = await verifiedSession(writable);
   if (!session) return null;
   // Membership RLS restricts this to zero or one shop. An error is not a new owner.
-  const { data, error } = await session.client.from("shops").select("id,name").maybeSingle();
+  const { data, error } = await session.client.from("shops").select("id,name,shop_memberships!inner(role)").maybeSingle();
   if (error) return { ...session, status: "unavailable" as const };
-  const shop = z.object({ id: z.uuid(), name: z.string().min(1) }).nullable().parse(data);
+  const result = z.object({ id:z.uuid(),name:z.string().min(1),
+    shop_memberships:z.array(z.object({role})).length(1)
+  }).nullable().safeParse(data);
+  if(!result.success) return {...session,status:"unavailable" as const};
+  const row=result.data;
+  const shop=row ? { id:row.id,name:row.name,role:row.shop_memberships[0].role } : null;
   return { ...session, status: "ready" as const, shop };
 }
 

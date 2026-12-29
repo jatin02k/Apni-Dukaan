@@ -36,6 +36,9 @@ for migration in migrations/*.sql; do
     # Exercise the upgrade over existing manual events before the fresh install.
     sql -f tests/voice_upgrade.sql
   fi
+  if [[ "$migration" == migrations/*_employee_audit.sql ]]; then
+    sql -f tests/employee_upgrade.sql
+  fi
   sql -1 -f "$migration"
 done
 sql -f seed.sql

@@ -114,7 +114,9 @@ begin
     raise exception 'Cross-shop sale';
   exception when foreign_key_violation then null; end;
   begin
-    update public.customer_ledger_entries set customer_id = (select id from public.customers where shop_id=b) where shop_id=a;
+    insert into public.activity_events(shop_id,actor_id,kind) values (a,actor,'sale') returning id into event;
+    insert into public.customer_ledger_entries(shop_id,event_id,kind,customer_id,delta_paise)
+      values(a,event,'sale',(select id from public.customers where shop_id=b),1);
     raise exception 'Cross-shop debt';
   exception when foreign_key_violation then null; end;
   begin
@@ -154,7 +156,9 @@ begin
     raise exception 'Incorrect reversed stock';
   end if;
   begin
-    update public.customer_ledger_entries set delta_paise = 1 where kind='repayment';
+    insert into public.activity_events(shop_id,actor_id,kind) values (a,actor,'repayment') returning id into event;
+    insert into public.customer_ledger_entries(shop_id,event_id,kind,customer_id,delta_paise)
+      values(a,event,'repayment',(select id from public.customers where shop_id=a),1);
     raise exception 'Credit sign';
   exception when check_violation then null; end;
   begin
@@ -200,12 +204,20 @@ begin
 end;
 $$;
 reset role;
-delete from public.shop_memberships where shop_id = :'new_shop_id';
+-- The shop creation event now permanently references its owner.
+do $$
+begin
+  delete from public.shop_memberships where user_id='00000000-0000-4000-8000-000000000004';
+  raise exception 'Deleted audited membership';
+exception when foreign_key_violation then null;
+end;
+$$;
+set local request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000009","role":"authenticated","is_anonymous":false}';
 set local role authenticated;
 do $$
 begin
   if exists (select from public.shops) or exists (select from public.products) then
-    raise exception 'Former owner retained access';
+    raise exception 'Nonmember gained access';
   end if;
 end;
 $$;

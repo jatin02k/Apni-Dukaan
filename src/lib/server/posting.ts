@@ -40,3 +40,17 @@ export async function commit(actor: string, { shop, key, body, source }: Submiss
       ${JSON.stringify(body)}::text::jsonb) as receipt`;
   return result.receipt;
 }
+
+export async function pendingInvites(email:string){
+  const sql=database();
+  if(!sql) return null;
+  const [row]=await sql`select private.pending_invitations(${email}) as invites`;
+  return row.invites;
+}
+
+export async function acceptInvite(actor:string,email:string,shop:string,invite:string){
+  const sql=database();
+  if(!sql) return false;
+  const [row]=await sql`select private.join_shop(${actor}::uuid,${email},${shop}::uuid,${invite}::uuid) as shop`;
+  return row.shop===shop;
+}

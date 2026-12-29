@@ -3,9 +3,15 @@
 import { revalidatePath } from "next/cache";
 import { currentShop } from "@/lib/server/supabase";
 import { commit } from "@/lib/server/posting";
-import { activityQuery, entries, submission } from "./domain";
+import { activityQuery, entries, submission, canPost } from "./domain";
 
 const problems: Record<string, string> = {
+  "Negative udhar":"Reversing this entry would make udhar negative. Check later repayments first.",
+  "Cannot reverse entry":"This entry cannot be reversed. Check Activity for an existing reversal.",
+  "Product changed":"Product details changed. Reopen the product to review the latest details.",
+  "Product unchanged":"Change the name, price or alert threshold first.",
+  "Existing opening debt":"An opening udhar already exists. The owner must reverse it first.",
+  "Employee unavailable":"Access has already changed. Check the employee list.",
   "Insufficient stock": "Insufficient stock. Check Inventory and adjust the count if needed.",
   "Unknown product": "Select a product from this shop.",
   "Unknown customer": "Select a customer from this shop.",
@@ -28,6 +34,10 @@ export async function post(input: unknown): Promise<Result> {
   if (session.status !== "ready" || session.shop?.id !== parsed.data.shop) {
     return { status: "invalid", message: "Shop unavailable. Check your sign-in." };
   }
+  if (!canPost(session.shop.role,parsed.data.body.kind))
+    return {status:"invalid",message:"Only the owner can do this."};
+  if(parsed.data.body.kind==="invite" && parsed.data.body.email===session.email.toLowerCase())
+    return {status:"invalid", message:"Use the employee’s own email address."};
   let receipt;
   try {
     receipt = await commit(session.actor, parsed.data);
@@ -55,7 +65,9 @@ export async function history(input: unknown) {
   const query = activityQuery.parse(input);
   const session = await currentShop();
   if (session.status !== "ready" || session.shop?.id !== query.shop) return null;
-  const { data, error } = await session.client.rpc("shop_activity", {
+  if (session.shop.role!=="owner" && query.actor && query.actor!==session.actor) return null;
+  const { data, error } = await session.client.rpc("shop_history", {
+    actor_filter:query.actor, source_filter:query.source, search_filter:query.search,
     page_offset: query.offset,
     kind_filter: query.kind,
     day_filter: query.day,

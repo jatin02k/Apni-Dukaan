@@ -83,6 +83,13 @@ export const command = z
       expected: quantity,
       reason: note,
     }),
+    z.strictObject({ kind: z.literal("invite"), name: label, email: z.email().max(254).toLowerCase() }),
+    z.strictObject({ kind: z.literal("cancel_invite"), invite: id }),
+    z.strictObject({ kind: z.literal("revoke_employee"), invite: id }),
+    z.strictObject({ kind: z.literal("reversal"), original: id, reason: note }),
+    z.strictObject({ kind: z.literal("edit_product"), product: id, revision: z.int().nonnegative(),
+      name: label, threshold: quantity.optional(), price: positive.optional() }),
+    z.strictObject({ kind: z.literal("opening_debt"), customer: id, opening: positive, reason: note }),
     z.strictObject({ kind: z.literal("expense"), description: note, total: positive }),
     z.strictObject({ kind: z.literal("repayment"), customer: id, total: positive, expected: balance }),
     z.strictObject({
@@ -141,6 +148,15 @@ export const command = z
 
 export type Command = z.infer<typeof command>;
 export type Kind = Command["kind"];
+export const role = z.enum(["owner","employee"]);
+export type Role = z.infer<typeof role>;
+export function canPost(access: Role, operation: Kind) {
+  return access === "owner" || (access === "employee" &&
+    ["sale","purchase","expense","repayment","customer","adjustment","product","edit_product","opening_debt"].includes(operation));
+}
+export const invitation = z.strictObject({shop:id,id});
+export const pendingInvitations = z.array(invitation.extend({name:label}));
+
 export const submission = z
   .strictObject({
     shop: id,
@@ -162,6 +178,14 @@ const entry = z.object({
   kind: z.string(),
   at: z.iso.datetime({ offset: true }),
   actor: id,
+  actorName: z.string(),
+  original: id.nullable(),
+  reversedBy: id.nullable(),
+  details: z.object({
+    previousName:z.string().optional(), previousPrice:integer.nullish(), previousThreshold:numeric.nullish(),
+    price:integer.nullish(), threshold:numeric.nullish(), count:numeric.nullish(), expected:numeric.nullish(),
+    email:z.string().optional(), originalKind:z.string().optional(), member:id.nullish(), invite:id.optional(),
+  }),
   source: z.string(),
   reason: z.string().nullable(),
   name: z.string().nullable(),
@@ -181,6 +205,8 @@ export const snapshot = z.object({
   shop: id,
   today: z.iso.date(),
   entries,
+  team:z.array(z.object({ id, member:id.nullable(), email:z.string(), name:z.string(),
+    state:z.enum(["active","pending","expired","revoked"]) })).optional(),
   totals: z.object({
     sales: integer,
     received: integer,
@@ -188,18 +214,19 @@ export const snapshot = z.object({
     purchases: integer,
     repayments: integer,
     expenses: integer,
-  }),
+  }).nullable(),
   products: z.array(
     z.object({
       id,
       name: z.string(),
       unit: units,
       stock: numeric,
+      revision: z.int().nonnegative().optional(),
       price: integer.nullable(),
       threshold: numeric.nullable(),
     }),
   ),
-  customers: z.array(z.object({ id, name: z.string(), phone: z.string().nullable(), balance: integer })),
+  customers: z.array(z.object({ id, name: z.string(), phone: z.string().nullable(), balance: integer, hasOpening:z.boolean().optional() })),
 });
 export type Snapshot = z.infer<typeof snapshot>;
 export type Entry = z.infer<typeof entry>;
@@ -211,6 +238,9 @@ export const activityQuery = z.strictObject({
   shop: id,
   offset: z.int().nonnegative(),
   day: z.iso.date().optional(),
+  actor:id.optional(),
+  source:z.enum(["manual","voice"]).optional(),
+  search:z.string().trim().max(120).optional(),
   kind: z.string().max(30).optional(),
   customer: id.optional(),
   product: id.optional(),
