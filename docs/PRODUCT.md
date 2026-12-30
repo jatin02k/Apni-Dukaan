@@ -1,18 +1,20 @@
 # Kirana Agent product specification
 
-**Status** — MVP requirements and proposed defaults. The repository starts from a Next.js scaffold. [Architecture](ARCHITECTURE.md) describes the target system and [Implementation](IMPLEMENTATION.md) defines delivery gates.
+**Status** — MVP requirements and proposed defaults. [Architecture](ARCHITECTURE.md) describes the target system and [Implementation](IMPLEMENTATION.md) defines delivery gates.
 
 ## Purpose and boundaries
 
-A shopkeeper should be able to record a sale while serving a customer, check stock, read a handwritten purchase bill and answer “How much does this customer owe?” from a phone. Voice is one tap away from every main screen. Every supported transaction also has a manual form. The shopkeeper always controls what gets recorded.
+A shopkeeper should be able to record a sale while serving a customer, check stock and answer “How much does this customer owe?” from a phone. Voice is one tap away from every main screen. Every supported transaction also has a manual form. The shopkeeper always controls what gets recorded.
 
 The MVP needs an internet connection. It excludes offline operation, translated UI, payment collection or transfers, hardware scanners, customer accounts and full accounting. “Received” records money already received outside the app. Customers are shop-owned records with no login.
+
+Manual entry takes priority. Existing voice support stays fixed through Phase 7. Image entry is deferred indefinitely.
 
 ## Mobile experience
 
 | Bottom navigation | Primary actions |
 | --- | --- |
-| Home | See today's figures and low stock. Start a sale, purchase or expense. |
+| Home | Start a sale, purchase, expense or repayment. See low stock. Owners also see daily totals and manage employees. |
 | Inventory | Search products, add a product, inspect movements and correct a count. |
 | Voice | Center button opens recording with a visible stop and cancel control. |
 | Udhar | Search customers, see balances and record repayments. |
@@ -80,9 +82,9 @@ Home uses the shop's local calendar day. Show sales, amount received at sale, ne
 
 ### P08 — Inspect history and reverse a mistake
 
-Filter Activity by date and transaction type. Open an entry to see original quantities, prices, amounts, source, actor, time and linked records. For a mistaken posting, show the full inverse effect, require a reason and confirm the reversal. Enter any replacement separately.
+Search Activity by receipt, item, name, reason, description or bill reference. Combine employee, India-local date, transaction type (including udhar sales) and manual or voice source filters. Owners can see former employees. Employees see only their own entries. Open an entry to see original quantities, prices, amounts, source, actor, time and linked records. For an owner correcting a mistaken posting, show the full inverse effect, require a reason and confirm the reversal. Enter any replacement separately.
 
-**Pass** — Both records remain visible and linked. A reversal affects the day it is posted. Reject a second reversal, a reversal of a reversal or one that would create negative stock or debt. Explain the conflicting later activity. Cancelling leaves history unchanged.
+**Pass** — Both records remain visible and linked by receipt ID in owner history. Reverse sales, purchases, repayments, expenses, opening debt, nonzero opening stock and count corrections. Product and account records remain in place. A reversal affects the day it is posted. Reject a second reversal, a reversal of a reversal or one that would create negative stock or debt. Explain the conflicting later activity. Cancelling leaves history unchanged.
 
 ### P09 — Speak a transaction
 
@@ -92,11 +94,24 @@ Show the editable interpretation, any uncertain fields and the same review as ma
 
 **Pass** — “Ravi ko do packet chai udhar” can propose a credit sale. Multiple Ravis or tea packs require selection. An unstated price requires explicit review of a catalog suggestion or manual entry. Nothing posts until the user confirms. Unsupported requests, unclear speech and multiple transactions in one recording lead to clarification or manual entry.
 
-### P10 — Read a handwritten purchase bill
+### P10 — Manage employees
 
-From Purchase, take or choose a photo and preview it. Show the image alongside editable extracted lines. Highlight illegible fields, unmapped products and disagreements between quantities, unit prices, line amounts and the written total. Let the user retake the photo, resolve each issue or enter the purchase manually. Show which image will be attached.
+An owner opens **Home → Manage employees**, enters the employee’s name and email and confirms the invitation. Share the sign-in link directly. The employee creates or signs into an individual account, verifies the invited email and chooses **Join shop** on onboarding. Pending invitations expire after seven days. Cancel before reissuing. An owner can revoke membership and re-invite later.
 
-**Pass** — An unreadable quantity blocks confirmation until supplied. A missing printed total may be calculated from complete reviewed lines and labeled as calculated. A conflicting printed total requires explicit resolution. Never silently absorb discounts, tax or rounding differences. Confirming creates one ordinary purchase. Cancelling creates no purchase or stock movement.
+| Capability | Owner | Employee |
+| --- | --- | --- |
+| Sales, purchases, expenses, repayments, credit, products, customers, opening balances and counts | Yes | Yes |
+| Current product stock and individual customer balances | Yes | Yes |
+| Activity and ledger details | Shop-wide | Own entries |
+| Daily financial totals, employee management and reversals | Yes | No |
+
+**Pass** — An invitation cannot be accepted by another email, after cancellation or after expiration. An active account belongs to one shop. Revocation blocks subsequent reads and submissions, including voice, and leaves attribution intact. Rejoining requires a new invitation. Owners can find historical employee entries after revocation.
+
+### P11 — Edit a product
+
+Choose **Inventory → Edit product**. Review changes to the name, selling price and low-stock threshold. Preserve the unit. Use Adjust stock for a physical count and Purchase for incoming purchases.
+
+**Pass** — The audit entry records previous and new settings. Earlier quantities, prices and product labels stay unchanged. A concurrent edit requires fresh review.
 
 ## Assumptions and decision register
 
@@ -105,12 +120,12 @@ These are working defaults for planning. Revisit each before its listed phase. R
 | Decision | Provisional default | Resolve by |
 | --- | --- | --- |
 | Sign-in and recovery | Supabase email/password with email recovery. Check suitability for pilot owners. | Phase 1 |
-| Shop access | One owner and one shop per owner. Keep membership explicit. Defer staff access and multi-shop switching. | Phase 1 |
+| Shop access | One owner per shop and one active shop per user. Named employees join by verified email. No shop switching. | Phase 5 |
 | Language and business day | English UI, INR, Asia/Kolkata, server posting time. No backdating from bill dates. | Phase 1 |
 | Quantities and shortages | Whole pieces or packs, kg and litres to three decimals. No automatic pack conversions or negative stock. | Phase 2 |
 | Rounding | Round each exact line amount half up to one paisa, then sum. Confirm against representative receipts. | Phase 3 |
 | Purchase scope | Capture purchase value and optional supplier text. Defer supplier balances, separate tax computation, discounts and returns. Decide how pilot shops will handle such bills. | Phase 3 |
 | Credit | Allow opening balances, full and partial credit sales and repayments against the customer balance. No invoice allocation or advances. | Phase 4 |
-| Corrections and reports | Full linked reversals on posting day. In-app low-stock alerts only. Defer valuation and profit. | Phase 5 |
-| Voice and model quality | Target Hindi, Hinglish and English speech. Select a Gemini model, supported devices, evaluation set, quality targets, latency and cost limits using pilot evidence. | Phase 6 |
-| Media and privacy | Discard audio after processing. Keep only confirmed bill photos in private storage. Set disclosure, provider handling, retention period and deletion process before using real media. | Phase 6 for audio, Phase 7 for bills |
+| Corrections and reports | Full linked reversals on posting day. Keep the existing low-stock view. Decide report and notification scope separately. | Phase 6 |
+| Voice and model quality | Target Hindi, Hinglish and English speech. Select a Gemini model, supported devices, evaluation set, quality targets, latency and cost limits using pilot evidence. | Phase 9 |
+| Media and privacy | Discard audio after processing. Confirm speech provider handling before piloting. Image uploads are deferred indefinitely. | Phase 7 |

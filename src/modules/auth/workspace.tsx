@@ -39,7 +39,16 @@ async function WorkspaceContent({ screen }: WorkspaceProps) {
   const { client, shop, email } = session;
   const { data, error } = await client.rpc("shop_snapshot");
   const result = snapshot.safeParse(data);
-  if (error || !result.success || result.data.shop !== shop.id) return <ShopUnavailable />;
+  if (
+    error ||
+    !result.success ||
+    result.data.shop !== shop.id ||
+    (shop.role === "employee" &&
+      (result.data.totals !== null ||
+        result.data.team?.length ||
+        result.data.entries.some((e) => e.actor !== session.actor)))
+  )
+    return <ShopUnavailable />;
   const date = new Intl.DateTimeFormat("en-IN", {
     timeZone: "Asia/Kolkata",
     weekday: "long",
@@ -50,11 +59,17 @@ async function WorkspaceContent({ screen }: WorkspaceProps) {
   return (
     <>
       <Header
-        shop={{ name: shop.name, owner: email, date }}
+        shop={{ name: shop.name, owner: email, date, role: shop.role }}
         low={result.data.products.filter(isLow).length}
       />
       <main id="main" tabIndex={-1} className="frame outline-none">
-        <ShopScreens key={shop.id} data={result.data} screen={screen} owner={email} />
+        <ShopScreens
+          key={shop.id}
+          data={result.data}
+          screen={screen}
+          role={shop.role}
+          actor={session.actor}
+        />
       </main>
       <Navigation key={shop.id} shop={result.data} />
     </>

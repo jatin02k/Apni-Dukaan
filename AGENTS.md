@@ -18,7 +18,11 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 # Kirana Agent
 
-Build an online, voice-first shop management PWA for small Indian kirana stores. A shopkeeper must be able to record a transaction manually even when AI, camera or microphone access fails.
+Build an online shop management PWA for small Indian kirana stores. Every shop operation needs a manual path independent of AI and the microphone.
+
+## Delivery order
+
+Phase 5 covers employee access, audit history and owner reversals. Require verification and approval before Phase 6 reports and notifications. Phase 7 covers end-to-end testing and deployment. Preserve existing voice behavior throughout Phases 5–7. Phase 8 adds a universal voice and natural-language text agent. Phase 9 covers AI accuracy testing and optimization. Image entry is deferred indefinitely.
 
 ## Before making changes
 
@@ -34,6 +38,8 @@ The documents describe a target system. Treat provisional defaults as assumption
 - Keep one modular Next.js App Router application. Use strict TypeScript, Tailwind CSS, shadcn/ui with the existing Base UI primitives, Supabase PostgreSQL/Auth/Storage, Gemini through the Vercel AI SDK, Zod, Vitest and Playwright. Add dependencies as their phases require.
 - Keep routes and components thin. Put business rules in domain modules and privileged access in server-only modules. Validate external input with Zod and enforce integrity again in PostgreSQL.
 - Authenticate and authorize every protected read and write. Derive shop access from verified identity and membership. Enforce tenant boundaries in database policies, foreign keys and private Storage. Never expose secrets or share cached shop data across users.
+- Check the active owner or employee membership for every request and database command. Reserve financial summaries, team management, full shop history and reversals for owners. Employees use individual verified accounts. Never accept identity, role or invitation email proof from client metadata.
+- Audit each successful mutation in the same transaction. Preserve actor identity, entry source, timestamp, details and prior values. Revocation keeps historical references. Require a reason for every linked reversal.
 - Post each transaction through one atomic, idempotent database command. Include all ledger effects and the activity event. Never split a posting across independent API calls.
 - Use integer paise and exact quantities. Record stock changes as signed movements and customer debt as signed ledger entries. Correct posted history with linked reversals. Never rewrite balances or delete posted entries to fix mistakes.
 - AI produces editable proposals only. Give the model no write tools or database credentials. Keep unknown values unresolved, require explicit human review and confirmation, then use the same validated command as manual entry.
@@ -47,7 +53,7 @@ The documents describe a target system. Treat provisional defaults as assumption
 
 ## Verification
 
-- Use npm and the committed lockfile. Current scripts are `npm run dev`, `npm run lint`, `npm run build` and `npm run start`. Check `package.json` before using future test scripts.
+- Use npm and the committed lockfile. Run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`. Use `npm run test:db` for disposable PostgreSQL or `npm run test:workflows` after building to include browser checks.
 - For behavior changes, add focused Vitest tests and Playwright coverage of affected journeys. Exercise database constraints, access policies, retries, rollback and concurrency against a disposable database.
-- Use versioned migrations for schema, permissions and policy changes. Test fresh setup and upgrade from the previous schema. Never reset live data or edit an applied migration.
+- Use versioned migrations for schema, permissions and policy changes. Test fresh setup and upgrade from the previous schema. Obtain approval before any remote database change. Never reset live data or edit an applied migration.
 - Run checks appropriate to the change. Report what ran, what remains unverified and any unresolved decisions. For documentation-only work, verify links, consistency and scope of the diff.

@@ -9,7 +9,7 @@ import { VoiceButton } from "@/modules/voice/button";
 import { Details, Sheet } from "./ui";
 
 export function Header({ shop, alerts, low }: {
-  shop: { name: string; date: string; owner: string };
+  shop: { name: string; date: string; owner: string; role?: "owner"|"employee" };
   alerts?: number;
   low?: number;
 }) {
@@ -31,7 +31,7 @@ export function Header({ shop, alerts, low }: {
         </Link>}
         <Sheet className="size-11 shrink-0 rounded-full bg-[#dae7d9] text-sm font-bold text-primary hover:bg-[#ccdeca]"
           title="Shop profile" label="Shop profile" trigger={preview ? "RS" : shop.owner[0].toUpperCase()}>
-          <Details rows={[["Shop", shop.name], ["Role", "Owner"], ["Owner", shop.owner]]} />
+          <Details rows={[["Shop", shop.name], ["Role", shop.role==="employee"?"Employee":"Owner"], ["Account", shop.owner]]} />
           {preview ? <p className="hint">This preview uses sample data. Changes are not saved.</p> : <SignOut />}
         </Sheet>
       </div>

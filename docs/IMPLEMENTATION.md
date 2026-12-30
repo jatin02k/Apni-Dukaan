@@ -2,15 +2,48 @@
 
 Use [Product](PRODUCT.md) for journey IDs and acceptance criteria, [Architecture](ARCHITECTURE.md) for data and command contracts, and [AGENTS.md](../AGENTS.md) for repository rules.
 
-## Current milestone — Voice proposals (P09)
+## Phase 5 — Employee management and audit history
 
-**Implemented locally.** An owner can dictate one sale, purchase, operating expense or repayment. Voice opens the microphone controls and manual shortcuts. The preview remains a static example. This milestone stops before bill extraction.
+**Implemented and verified locally. Hosted approval pending.** This phase covers P01–P08, P10 and P11 with regression coverage for P09. Keep all daily operations usable without AI. Do not start Phase 6 until Phase 5 is verified and approved.
+
+### Using the changes
+
+1. Owners open **Home → Manage employees**. Enter a name and email, review and confirm. Copy the sign-in link and share it privately. The app sends no invitation email. Employees create an individual Supabase account or sign in with the invited address, verify it and select **Join shop** on onboarding. A user can have one active shop. No shared credentials or ownership transfers.
+2. Pending invitations expire in seven days. Cancel a pending or expired invite before replacing it. Revoke an active employee to block subsequent requests. Already rendered information may remain visible until the next request or refresh. Re-inviting requires a fresh acceptance. History retains prior names and identities.
+3. On **Activity**, submit a search and combine it with date, type, employee and source filters. Owners can inspect everyone’s entries. Employees see their own history and operational balances. They cannot access other actors’ raw ledger rows, financial summaries, the roster or reversal commands.
+4. Owners can open a transaction in Activity, choose **Reverse transaction**, give a reason, review the exact inverse and confirm. The original and reversal show linked receipt IDs. Stock and debt cannot go negative. Resolve conflicting repayments or stock changes first. Product and customer records remain. Use **Inventory → Edit product** to change a label, selling price or alert. After an opening debt reversal use **Udhar → Add opening udhar** on the same customer.
+5. Entries use the [shared validation](../src/modules/transactions/domain.ts), [review](../src/modules/transactions/review.ts) and [server action](../src/modules/transactions/actions.ts). Each successful mutation records an append-only event. Onboarding and joining use their existing identity or invitation as the retry boundary. Manual and voice commands retain separate fixed sources and share one receipt contract.
+
+### Setup and verification gate
+
+- The only new [migration](../supabase/migrations/20261229133010_employee_audit.sql) follows the six existing versions. The read-only Apni Dukaan history check ended at `20261228170035`. No remote changes were made. Review the complete pending file, including working-tree changes. Never replay past migrations or run the seed on a hosted project.
+- Keep Supabase email/password authentication and **Confirm email** enabled, anonymous sign-in disabled and the existing confirmation redirect allowlist configured. Retain the restricted `KIRANA_DATABASE_URL` and verified TLS described below. No new keys, mail provider, Storage bucket or package are needed.
+- After approval, check migration history and run `npx supabase db push --remote --dry-run --skip-vault` for the linked project. Stop on unexpected differences. Apply only the approved migration with the CLI before releasing the matching app. Verify the history, RLS, owner and employee access and PostgREST membership embedding. Exercise invitation acceptance with two independent verified test accounts in an approved test environment.
+- Local checks passed with `npm run typecheck`, `npm run lint`, `npm test` (44 tests), `npm run build`, `npm run test:db` and `npm run test:workflows` (51 Chromium cases). The [database runner](../supabase/tests/run.sh) uses a disposable PostgreSQL 18 cluster with a restricted installation role. It covers fresh installation, [upgrade](../supabase/tests/employee_upgrade.sql), [employee and audit invariants](../supabase/tests/employees.sql), concurrency, rollback and isolation. [Browser coverage](../tests/employees.spec.ts) uses real SQL with synthetic Auth and PostgREST responses. Docker integration was unavailable in WSL, so an exact Supabase Postgres 17 run and hosted smoke checks remain open.
+- Working decisions are owner-shared sign-in links, seven-day invitations, one active shop, employee catalogue and stock access, employee personal history and owner-only summaries. Review these with pilot owners before rollout.
+
+## Revised roadmap
+
+| Phase | Scope and gate |
+| --- | --- |
+| 1–4 | Existing mobile shell, Supabase access, manual posting and voice proposals. See the delivery notes below. |
+| 5 | Employee management and audit history. Require local verification, approved hosted changes and user sign-off before advancing. |
+| 6 | Reports and notifications. Pending Phase 5 approval. |
+| 7 | End-to-end testing and deployment. Include device checks and recovery rehearsal. |
+| 8 | Universal agent for voice and natural-language text using the reviewed command contract. |
+| 9 | AI accuracy testing and optimization on consented or synthetic inputs. |
+
+Image entry is deferred indefinitely. Keep the existing voice implementation fixed throughout Phases 5–7. The following previous milestones describe their original delivery and checks. Phase 5 supersedes their owner-only access model and outstanding reversal and catalogue work.
+
+## Previous milestone — Voice proposals (P09)
+
+**Implemented.** A shop member can dictate one sale, purchase, operating expense or repayment. Voice opens the microphone controls and manual shortcuts. The preview remains a static example.
 
 ### Capture and confirmation
 
 1. On HTTPS or localhost, tap Voice and then Start recording. The [speech adapter](../src/modules/voice/speech.ts) uses [browser speech recognition](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition) when available. Hindi and Hinglish use `hi-IN`, English uses `en-IN`. Hinglish is the default and mixed speech accuracy varies by device. The browser may process speech remotely. The [live result list](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognitionEvent/results) replaces provisional words as recognition changes. A locally served Devanagari font supports Hindi text.
 2. Stop recording or reach 30 seconds to review without sending anything to Gemini. Edit the transcript and tap Prepare draft from text, or tap Send original recording to use the clip instead. If speech recognition is unavailable, the owner can still record, type a transcript or enter manually. Cancel or leave during capture to release the microphone. The app does not persist recordings or transcripts. Requests already sent to providers cannot be recalled.
-3. The [voice endpoint](../src/app/api/voice/route.ts) checks the owner, shop and origin for both inputs. It accepts a single nonempty transcript of up to 1,500 characters in a JSON request of at most 6,400 bytes, or 0.25–30 seconds of 16 kHz mono PCM16 WAV (960,044 bytes maximum). Both paths share six attempts per owner per minute per server process, a 15-second timeout and no automatic retries. [Gemini](../src/modules/voice/gemini.ts) returns a [strict proposal](../src/modules/voice/proposal.ts) with up to 20 order lines and nullable fields. It has no execution flags, tools or database identifiers. Failures preserve the review for correction or manual entry.
+3. The [voice endpoint](../src/app/api/voice/route.ts) checks membership, shop and origin for both inputs. It accepts a single nonempty transcript of up to 1,500 characters in a JSON request of at most 6,400 bytes, or 0.25–30 seconds of 16 kHz mono PCM16 WAV (960,044 bytes maximum). Both paths share six attempts per member per minute per server process, a 15-second timeout and no automatic retries. [Gemini](../src/modules/voice/gemini.ts) returns a [strict proposal](../src/modules/voice/proposal.ts) with up to 20 order lines and nullable fields. It has no execution flags, tools or database identifiers. Failures preserve the review for correction or manual entry.
 4. The [resolver](../src/modules/voice/resolve.ts) uses the current shop snapshot. A unique, complete name can be selected automatically. Partial and ambiguous matches need a choice. Unstated prices stay blank until entered or an offered selling price is chosen. Check units, quantities, payment terms and customer. Start over discards the draft. Adding a new product or customer requires separate manual confirmation.
 5. Review the stock and money effects, then tap Confirm. Edits require a new review. The same server action validates the command and checks the shop again. The [voice migration](../supabase/migrations/20261228170035_voice_entry_source.sql) gives manual and voice submissions separate private functions owned by the RLS-restricted writer. Each passes a fixed source to one atomic implementation. It rejects a source in the payload, preserves existing manual fingerprints and includes the voice source in voice fingerprints. The database rechecks stock, customer balances and submission keys. A retry after an uncertain response uses the original key.
 
@@ -27,7 +60,7 @@ Use [Product](PRODUCT.md) for journey IDs and acceptance criteria, [Architecture
 
 ## Previous milestone — Manual transactions and live shop screens
 
-**Implemented and tested locally.** This delivery covers manual purchases, sales, full and partial udhar, repayments, operating expenses and counted stock adjustments. It also supplies product and customer creation for new shops. The original roadmap below spreads these features across P02–P07. This milestone stops before reversal entry, voice or bill extraction.
+**Implemented and tested locally.** This delivery covers manual purchases, sales, full and partial udhar, repayments, operating expenses and counted stock adjustments. It also supplies product and customer creation for new shops. This covers P02–P07. This milestone stops before reversal entry, voice or bill extraction.
 
 ### Workflow
 
@@ -52,7 +85,7 @@ Use [Product](PRODUCT.md) for journey IDs and acceptance criteria, [Architecture
 
 ## Previous milestone — Phase 2 database and authentication
 
-**Implemented and verified locally.** This milestone covers email/password authentication, owner onboarding, the tenant schema, seed data and isolation tests. The original roadmap below numbers inventory as Phase 2. This delivery covers owner access in P01 and the database foundations for subsequent journeys. Inventory entry and posting workflows remain pending.
+**Implemented and verified locally.** This milestone covers email/password authentication, owner onboarding, the tenant schema, seed data and isolation tests. This delivery covers owner access in P01 and the database foundations for subsequent journeys. Inventory entry and posting workflows remain pending.
 
 ### Owner journey
 
@@ -68,7 +101,7 @@ Use [Product](PRODUCT.md) for journey IDs and acceptance criteria, [Architecture
 
 ### Setup
 
-1. Install dependencies with `npm ci`. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `APP_URL` in `.env.local` using [the example](../.env.example). Keep the existing file if already configured. No service-role key or database password is required by the app.
+1. Install dependencies with `npm ci`. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `APP_URL` in `.env.local` using [the example](../.env.example). Keep the existing file if already configured. The app also requires the restricted database URL for posting and invitations.
 2. For a fresh local Supabase environment, run `npx supabase start` with Docker available. The [local configuration](../supabase/config.toml) enables the sample seed. Create new [versioned migrations](../supabase/migrations) with `npx supabase migration new <name>` using the repository's CLI dependency. For a hosted project, obtain approval before linking or applying migrations. Review migration history and apply only pending files in timestamp order. The migration role needs permission to create the restricted onboarding role. Keep the `private` schema outside the Data API's exposed schemas.
 3. Enable email/password sign-in, disable anonymous sign-ins and set the Auth Site URL to the application origin. The local default is `http://localhost:3000`. Set `APP_URL` to the actual HTTPS origin before deploying. Allow both `/auth/confirm` and `/auth/confirm?flow=recovery` as absolute [redirect URLs](https://supabase.com/docs/guides/local-development/cli/config). Keep the confirmation and recovery templates linked to the Supabase confirmation URL.
 4. Run `npm run dev`. Register a new test owner for interactive access. The two [seed identities](../supabase/seed.sql) are passwordless SQL fixtures with no login provider. Never apply the seed or test bootstrap to a live shop. The first fixture follows the reconciliation example below. The second uses the same product and customer names with different amounts.
@@ -104,12 +137,6 @@ The synthetic Sharma Kirana snapshot remains separate from owner sessions. Open 
 
 The preview includes search, filters, detail sheets, sample shortcuts and voice examples without recording or posting. Append `?state=loading`, `?state=empty` or `?state=error` to a preview URL to inspect fallback states. These switches never enable sample data on protected routes.
 
-## Starting point
-
-At the documentation baseline the repository contains a Next.js 16.5.3 App Router starter, React 19.3.1, strict TypeScript, Tailwind CSS v4, a shadcn Base UI button and npm lockfile. Cache Components and partial prefetching are enabled. The starter page, metadata and theme are placeholders. There are no application migrations, business modules, AI integrations or test suites yet.
-
-The starter provided `npm run dev`, `npm run lint`, `npm run build` and `npm run start`. The mock and owner milestones added the checks above. Read the relevant installed Next.js guides before changing framework code.
-
 ### Development hydration checks
 
 Browser extensions can add `fdprocessedid` to server-rendered form controls before React hydrates them. The [client startup hook](../src/instrumentation-client.ts) removes only this marker in development, including on controls streamed into the initial document. The observer disconnects at page load. Production leaves extension attributes untouched. React hydration diagnostics stay enabled.
@@ -122,103 +149,6 @@ Run `KIRANA_TEST_DEV=1 npm run test:e2e -- tests/owner.spec.ts --grep "hydrate w
 - Deliver a working user journey with migrations, policies, validation, accessible mobile UI and tests together. Keep manual entry usable throughout AI rollout.
 - For each phase, run lint, strict type checking, affected tests and a production build. Exercise database changes against a disposable Supabase environment with two shops. Verify clean setup and upgrade from the previous phase.
 - Record the executed checks and remaining limitations. Keep credentials, real shop data and customer media out of version control, test fixtures and logs.
-
-## Phase 0 — Establish the development baseline
-
-Environment validation and test tooling are in place. Full-stack verification and shared transaction calculations remain open.
-
-**Prerequisite** — The existing npm starter and access to a disposable Supabase environment.
-
-- Verify the clean install and baseline checks. Define server-only and browser-safe environment variables, validate configuration with Zod and provide a sanitized example. Require AI credentials only when enabling AI features.
-- Set up Supabase migrations, a restricted server database connection and synthetic fixtures. Keep production credentials out of local and CI test runs.
-- Extend the existing Vitest and Playwright suites to the production flows. Add a database integration test script and document its setup.
-- Establish shared exact money parsing, quantity validation, time boundaries and typed validation errors. Keep these functions independent of the UI.
-
-**Exit gate** — A clean checkout can run the documented checks. A smoke test renders the app. Tests reject malformed money, demonstrate exact paise conversion and verify India-local midnight. Missing required configuration fails safely without printing secrets.
-
-## Phase 1 — Owner access and mobile shell
-
-Owner access and the mobile shell are implemented. Live-service and device checks, PWA installation and online connectivity feedback remain open.
-
-**Prerequisite** — Phase 0 and the owner, sign-in and business-day decisions.
-
-- Add shops, memberships, access policies and idempotent owner onboarding. Implement sign-in, recovery, sign-out and authenticated request handling.
-- Connect the [mobile shell](PRODUCT.md#mobile-experience) to authenticated shop identity. Add manifest, installation icons, standalone launch and online connectivity feedback. Keep mock data and preview switches out of production shop sessions. Connect each destination as its phase lands.
-- Test permission boundaries on direct reads and server requests. Use request-time rendering for protected content.
-
-**Exit gate · P01** — Two owners see only their shops. Repeated setup is safe. Sign-out and back navigation reveal no previous shop data. The shell works at 360 CSS pixels and launches from a supported phone's home screen over HTTPS.
-
-## Phase 2 — Inventory and posting foundation
-
-**Prerequisite** — Phase 1 and a confirmed quantity and shortage policy.
-
-- Use the existing products, activity events, inventory movements and idempotency records. Establish the common transactional command pattern, membership checks, deterministic locking and receipt lookup.
-- Build product search, explicit opening counts, threshold editing, product detail and reasoned count corrections. Derive stock from the movement ledger.
-- Show low-stock results and an entry point to restock. Preserve the difference between disabled alerts and a zero threshold.
-
-**Exit gate · P02, P07 stock checks** — Verify whole and fractional units, threshold equality, duplicate submissions, stale counts and simultaneous corrections. A forced error leaves no partial movement, event or idempotency record. The same key with changed data fails.
-
-## Phase 3 — Manual purchases
-
-**Prerequisite** — Phase 2 and agreed rounding and bill scope.
-
-- Use the existing purchase headers and items with price and label snapshots. Build the reusable line editor, review totals and purchase command.
-- Recompute totals, validate products and post the purchase, movements, activity and receipt atomically. Include optional supplier and bill details.
-- Support explicit resolution of unknown products and possible duplicate bill references.
-
-**Exit gate · P03** — A valid multi-line purchase increases each stock count exactly once. Invalid lines and cross-shop product IDs roll back the entire purchase. Repeated products aggregate correctly. Verify a fractional line at a half-paisa boundary and a retry after a lost response.
-
-## Phase 4 — Sales, udhar and repayments
-
-**Prerequisite** — Phase 3 and the opening debt and settlement decisions.
-
-- Use the existing customers, sales, sale items, repayments and customer ledger entries. Support customer disambiguation, one opening balance, customer history and outstanding totals.
-- Reuse line review for fully paid, partially paid and fully unpaid sales. Post stock and credit effects together. Add manual repayment review and receipt handling.
-- Reject insufficient stock, invalid amounts and missing credit customers under lock. Show users how to resolve conflicts.
-
-**Exit gate · P04, P05** — A ₹75 sale with ₹25 received creates ₹50 debt. A ₹20 repayment leaves ₹30. A full settlement clears it. Verify concurrent attempts to sell the last unit and to repay the same balance. Only valid submissions commit. A failed credit entry rolls back its sale and stock movements.
-
-## Phase 5 — Expenses, reporting and corrections
-
-**Prerequisite** — Phase 4 and the correction and reporting decisions.
-
-- Add expense entry and integrate all manual shortcuts on Home. Build daily totals, current outstanding debt and linked low-stock rows.
-- Add paginated Activity with date and type filters, historical details, source and linked reversals. Require a reason and show the inverse effect before confirming.
-- Test posting-day reversal accounting and the difference between daily flows and current balances. Reconcile dashboard results against transaction headers and both ledgers.
-
-**Exit gate · P06–P08** — Complete the reconciliation scenario below. Verify midnight rollover, historical prices after catalog changes, same-day and later reversals, double reversal prevention and rejection of invalid resulting balances. All manual workflows are usable without AI credentials.
-
-## Phase 6 — Voice proposals
-
-**Prerequisite** — Phase 5, working manual commands and agreed audio handling, model evaluation criteria and usage limits.
-
-- Add the Gemini provider through the Vercel AI SDK, authenticated media handling and structured Zod proposal schemas. Keep extraction isolated from database commands.
-- Implement the central Voice control, microphone permissions, recording lifecycle, cancellation and manual fallback. Support one sale, purchase, expense or repayment per recording.
-- Resolve shop-scoped candidates and show editable review. Reuse the manual submission path only after explicit confirmation. Recheck stale stock and balances.
-- Use synthetic or consented evaluation recordings across the proposed speech languages. Measure intent, quantities, amounts, ambiguity handling, latency and cost against the agreed targets. Mock the provider in deterministic tests.
-
-**Exit gate · P09** — Confirm that extraction, edits, cancellation, failures and unsolicited instructions cause no postings. Unclear names and missing amounts stay unresolved. Verify denied permissions, malformed output, timeout, changed stock and duplicate confirmation. Manual entry remains available during a provider outage.
-
-## Phase 7 — Handwritten purchase bills
-
-**Prerequisite** — Phases 3 and 6, validated bill scope and agreed retention and deletion rules.
-
-- Add camera and file selection, preview, image validation and purchase-only extraction. Reuse line review, product matching and purchase confirmation.
-- Add private Storage policies, attachment references and cleanup of abandoned uploads. Keep storage operations outside the database transaction. Resolve unknown submission outcomes before cleanup.
-- Test representative handwritten bills with missing quantities, illegible prices, duplicate products, conflicting totals and unsupported charge lines. Use sanitized or synthetic images.
-
-**Exit gate · P10** — A corrected and confirmed bill creates exactly one purchase with the reviewed stock changes. Unresolved or cancelled bills create none. Validate isolation of image reads and writes, upload failure, retry, orphan cleanup and preservation of an image linked to a committed purchase.
-
-## Phase 8 — Production readiness and pilot
-
-**Prerequisite** — Phases 0–7, all MVP acceptance criteria and decisions affecting pilot data resolved.
-
-- Run the full suite against an isolated production-like environment. Exercise permission revocation, concurrent writes, denied direct table access, cross-shop reports and attachments, network loss during posting and model outages.
-- Test the installed app on target phones. Check focus, contrast, touch targets, long labels, keyboard overlap, microphone and camera behavior, and slow connections.
-- Rehearse migration deployment and recovery against a disposable copy. Verify backup restoration and ledger reconciliation. Deploy compatible schema changes before dependent application changes. Keep the previous compatible build available.
-- Pilot with limited shops. Monitor redacted errors, latency, AI failures and costs, duplicate retries and ledger discrepancies. Disable affected AI entry points if extraction degrades. Pause affected writes on integrity or isolation failures, investigate and reconcile before resuming.
-
-**Exit gate · P01–P10** — Record results for every journey, a successful recovery rehearsal and the disposition of open decisions. Block rollout on data leakage, unconfirmed AI writes, duplicate postings, ledger discrepancies or inaccessible manual entry.
 
 ## Shared verification scenarios
 
@@ -241,6 +171,6 @@ Use a fresh shop, a single product with a threshold of 2 and a customer with no 
 | Layer | Required evidence |
 | --- | --- |
 | Vitest | Exact arithmetic, rounding, units, settlement rules, day boundaries, proposal parsing and missing-field handling |
-| PostgreSQL and Storage integration | Tenant isolation, constraints, ordered locking under concurrent sessions, rollback, idempotency, reversal integrity, attachment permissions and ledger reconciliation |
-| Playwright | P01–P10 on mobile, confirmation and cancellation, error recovery, duplicate taps, sign-out and manual fallback with mocked AI |
-| Device and provider evaluation | Installation, capture permissions, real recording formats, representative handwriting and speech quality against agreed pilot targets |
+| PostgreSQL integration | Tenant isolation, constraints, ordered locking under concurrent sessions, rollback, idempotency, reversal integrity, employee permissions and ledger reconciliation |
+| Playwright | P01–P11 on mobile, confirmation and cancellation, error recovery, duplicate taps, sign-out and manual fallback with mocked AI |
+| Device and provider evaluation | Installation, capture permissions, real recording formats, speech quality against agreed pilot targets |

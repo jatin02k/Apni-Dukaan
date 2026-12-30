@@ -19,6 +19,12 @@ import {
 } from "./review";
 
 const names: Record<Kind, string> = {
+  invite: "invitation",
+  cancel_invite: "cancellation",
+  revoke_employee: "revocation",
+  reversal: "reversal",
+  opening_debt: "opening udhar",
+  edit_product: "product changes",
   purchase: "purchase",
   sale: "sale",
   expense: "expense",
@@ -200,19 +206,59 @@ function Fields({
   const customer = shop.customers.find((c) => c.id === f.customer);
   return (
     <div className="entry-fields">
-      {kind === "product" && (
+      {kind === "invite" && (
+        <>
+          {field("name", "Employee name")}
+          <label>
+            Employee email
+            <input
+              type="email"
+              required
+              maxLength={254}
+              value={f.email ?? ""}
+              onChange={(e) => set("email", e.target.value)}
+            />
+          </label>
+          <p className="hint">
+            Share your shop’s sign-in page directly. No invitation email is sent. They must sign in with
+            this verified address and choose Join shop within 7 days.
+          </p>
+        </>
+      )}
+      {kind === "reversal" && (
+        <>
+          <p className="hint">
+            This will offset the entire transaction today. The original stays in Activity.
+          </p>
+          {field("reason", "Reason for reversal")}
+        </>
+      )}
+      {kind === "opening_debt" && customer && (
+        <>
+          <p className="hint">
+            {customerLabel(customer)} · Outstanding {rupees(customer.balance)}
+          </p>
+          {field("opening", "Opening udhar ₹", true)}
+          {field("reason", "Reason for opening udhar")}
+        </>
+      )}
+      {(kind === "product" || kind === "edit_product") && (
         <>
           {field("name", "Product name and pack size")}
-          <label>
-            Unit
-            <select required value={f.unit ?? ""} onChange={(e) => set("unit", e.target.value)}>
-              <option value="">Choose unit</option>
-              {["piece", "pack", "kg", "litre"].map((u) => (
-                <option key={u}>{u}</option>
-              ))}
-            </select>
-          </label>
-          {field("count", "Opening stock", true)}
+          {kind === "product" && (
+            <>
+              <label>
+                Unit
+                <select required value={f.unit ?? ""} onChange={(e) => set("unit", e.target.value)}>
+                  <option value="">Choose unit</option>
+                  {["piece", "pack", "kg", "litre"].map((u) => (
+                    <option key={u}>{u}</option>
+                  ))}
+                </select>
+              </label>
+              {field("count", "Opening stock", true)}
+            </>
+          )}
           {field("price", "Selling price ₹", true, true)}
           {field("threshold", "Low stock at", true, true)}
         </>
@@ -301,7 +347,7 @@ export function Editor({
   voice?: VoiceDraft;
   restart?: () => void;
 }) {
-  const [draft, setDraft] = useState(() => voice?.draft ?? newDraft(start));
+  const [draft, setDraft] = useState(() => voice?.draft ?? newDraft(start, shop));
   const [parent, setParent] = useState<Draft>();
   const [intent, setIntent] = useState<Review & { key: string }>();
   const [error, setError] = useState("");
@@ -312,6 +358,8 @@ export function Editor({
   const lock = useRef(false);
   const popup = useRef<HTMLDivElement>(null);
   const name = names[draft.kind];
+  const accessChange = draft.kind === "cancel_invite" || draft.kind === "revoke_employee";
+  const employee = shop.team?.find((i) => i.id === draft.fields.invite);
   const focusTitle = () =>
     requestAnimationFrame(() => {
       popup.current?.scrollTo(0, 0);
@@ -382,7 +430,16 @@ export function Editor({
         <Dialog.Popup ref={popup} className="sheet wrap-anywhere" tabIndex={-1}>
           <div className="mb-4 flex items-center justify-between gap-2">
             <Dialog.Title className="text-xl font-bold">
-              {intent ? "Review" : voice && !parent ? "Voice draft ·" : "New"} {name}
+              {intent
+                ? "Review"
+                : voice && !parent
+                  ? "Voice draft ·"
+                  : accessChange
+                    ? "Access ·"
+                    : draft.kind === "edit_product"
+                      ? "Edit"
+                      : "New"}{" "}
+              {name}
             </Dialog.Title>
             {!unknown && (
               <Dialog.Close className="icon-button" disabled={pending} aria-label="Close">
@@ -429,6 +486,14 @@ export function Editor({
                 }
               }}
             >
+              {accessChange && (
+                <p className="hint">
+                  {draft.kind === "cancel_invite"
+                    ? "Cancel the invitation for"
+                    : "Remove shop access for"}{" "}
+                  {employee?.name} ({employee?.email})? History will be preserved.
+                </p>
+              )}
               <Fields
                 draft={draft}
                 shop={shop}

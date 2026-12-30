@@ -39,7 +39,7 @@ for migration in migrations/*.sql; do
   if [[ "$migration" == migrations/*_employee_audit.sql ]]; then
     sql -f tests/employee_upgrade.sql
   fi
-  sql -1 -f "$migration"
+  sql -1 -c 'set local role kirana_migrator' -f "$migration"
 done
 sql -f seed.sql
 sql -f seed.sql
@@ -47,6 +47,7 @@ sql -c 'begin' -f tests/onboarding.sql -c 'rollback'
 sql -f tests/isolation.sql
 sql -f tests/transactions.sql
 sql -f tests/voice.sql
+sql -f tests/employees.sql
 echo "Voice activity upgrade, grants and retry checks passed"
 # Race two first requests. One holds its transaction open while the other starts.
 actor=00000000-0000-4000-8000-000000000003
@@ -126,6 +127,12 @@ race_post "{\"kind\":\"repayment\",\"customer\":\"$customer\",\"total\":\"6000\"
 [[ $(sql -c "select sum(delta_paise) from public.customer_ledger_entries where customer_id='$customer'") == 0 ]]
 [[ $(sql -c "select count(*) from public.activity_events where shop_id='$tenant'") == 8 ]]
 echo "Concurrent duplicate submission, last stock and final repayment passed"
+
+# Two concurrent reversals with different keys may offset an original only once.
+original=$(sql -c "select event_id from public.idempotency_records where submission_key=$key")
+race_post "{\"kind\":\"reversal\",\"original\":\"$original\",\"reason\":\"Duplicate\"}" 'Cannot reverse entry'
+[[ $(sql -c "select count(*) from public.activity_events where original_id='$original'") == 1 ]]
+echo "Concurrent reversal protection passed"
 
 if [[ ${1:-} == --browser ]]; then
   cd ..

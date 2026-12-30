@@ -14,11 +14,11 @@ import {
 import { Filters, NoResults, SearchBox } from "@/modules/shop/ui";
 import { ActivityRow, Timeline } from "./activity";
 import { Editor } from "./editor";
-import { isLow, milli, rupees, stockLabel, type Snapshot } from "./domain";
+import { isLow, milli, rupees, stockLabel, type Snapshot, type Role } from "./domain";
 import { customerLabel, type Start } from "./review";
 
 export type Screen = "Home" | "Inventory" | "Udhar" | "Activity";
-type Props = { data: Snapshot; screen: Screen; owner: string };
+type Props = { data: Snapshot; screen: Screen; role: Role; actor: string };
 const shortcuts = [
   ["sale", "New sale", ShoppingBag, "green"],
   ["purchase", "Purchase", PackagePlus, "blue"],
@@ -27,6 +27,7 @@ const shortcuts = [
 ] as const;
 
 function Summary({ data }: { data: Snapshot }) {
+  if (!data.totals) return null;
   const { sales, received, credit, purchases, expenses } = data.totals;
   return (
     <section aria-label="Daily overview" className="summary">
@@ -51,7 +52,72 @@ function Summary({ data }: { data: Snapshot }) {
   );
 }
 
-export function ShopScreens({ data, screen, owner }: Props) {
+function Employees({ data, start }: { data: Snapshot; start: (value: Start) => void }) {
+  const [copy, setCopy] = useState("");
+  return (
+    <details className="panel my-3">
+      <summary className="list-row cursor-pointer text-primary">
+        <strong className="mr-auto">Manage employees</strong>
+        <ChevronRight size={18} />
+      </summary>
+      <p className="py-2 text-sm">
+        Share the sign-in link with the invited employee. They’ll see an invitation after verifying their
+        email.
+      </p>
+      <div className="flex flex-wrap items-center gap-3 pb-3">
+        <button className="save-entry" onClick={() => start({ kind: "invite" })}>
+          Invite employee
+        </button>
+        <button
+          className="text-action"
+          onClick={async () => {
+            const url = window.location.origin + "/auth";
+            try {
+              await navigator.clipboard.writeText(url);
+              setCopy("Sign-in link copied");
+            } catch {
+              setCopy(url);
+            }
+          }}
+        >
+          Copy sign-in link
+        </button>
+        {copy && (
+          <span role="status" className="wrap-anywhere text-sm">
+            {copy}
+          </span>
+        )}
+      </div>
+      {data.team?.map((i) => (
+        <div
+          key={i.id}
+          className="flex flex-wrap items-center justify-between gap-2 border-t py-2 text-sm"
+        >
+          <div className="min-w-0 wrap-anywhere">
+            <strong>{i.name}</strong> · {i.state}
+            <p>{i.email}</p>
+          </div>
+          {i.state !== "revoked" && (
+            <button
+              className="text-action"
+              onClick={() =>
+                start({ kind: i.state === "active" ? "revoke_employee" : "cancel_invite", invite: i.id })
+              }
+            >
+              {i.state === "active" ? "Revoke access" : "Cancel invite"}
+            </button>
+          )}
+        </div>
+      ))}
+      <p className="pb-3 text-xs text-muted-foreground">
+        Cancel expired invitations before inviting the same email again.
+      </p>
+    </details>
+  );
+}
+
+export function ShopScreens({ data, screen, role, actor }: Props) {
+  const owner = role === "owner";
   const params = useSearchParams();
   const router = useRouter();
   const [start, setStart] = useState<Start>();
@@ -103,7 +169,7 @@ export function ShopScreens({ data, screen, owner }: Props) {
       )}
       {screen === "Home" ? (
         <>
-          <Summary data={data} />
+          {owner ? <Summary data={data} /> : <h1 className="mb-3 text-xl font-bold">Shop entries</h1>}
           <section aria-label="Quick actions" className="shortcuts">
             {shortcuts.map(([kind, label, Icon, color]) => (
               <button key={kind} className="shortcut" onClick={() => setStart({ kind })}>
@@ -114,19 +180,22 @@ export function ShopScreens({ data, screen, owner }: Props) {
               </button>
             ))}
           </section>
+          {owner && <Employees data={data} start={setStart} />}
           <div className="overview">
-            <Link href="/udhar" className="udhar-link">
-              <BookOpen size={22} />
-              <span className="row-text">
-                <strong>Outstanding udhar</strong>
-                <small>
-                  {borrowers} {borrowers === 1 ? "customer" : "customers"} · {rupees(totals.repayments)}{" "}
-                  repaid today
-                </small>
-              </span>
-              <strong className="max-w-[45%] wrap-anywhere text-lg">{outstanding}</strong>
-              <ChevronRight size={18} />
-            </Link>
+            {owner && totals && (
+              <Link href="/udhar" className="udhar-link">
+                <BookOpen size={22} />
+                <span className="row-text">
+                  <strong>Outstanding udhar</strong>
+                  <small>
+                    {borrowers} {borrowers === 1 ? "customer" : "customers"} ·{" "}
+                    {rupees(totals.repayments)} repaid today
+                  </small>
+                </span>
+                <strong className="max-w-[45%] wrap-anywhere text-lg">{outstanding}</strong>
+                <ChevronRight size={18} />
+              </Link>
+            )}
             <section className="panel recent">
               <div className="panel-heading">
                 <h2>Recent activity</h2>
@@ -134,7 +203,7 @@ export function ShopScreens({ data, screen, owner }: Props) {
               </div>
               {!entries.length && <p className="py-5 text-muted-foreground">No entries yet</p>}
               {entries.slice(0, 5).map((e) => (
-                <ActivityRow key={e.id} entry={e} owner={owner} />
+                <ActivityRow key={e.id} entry={e} />
               ))}
             </section>
             <section className="panel alerts">
@@ -166,7 +235,15 @@ export function ShopScreens({ data, screen, owner }: Props) {
       ) : screen === "Activity" ? (
         <section className="screen">
           <h1>Activity</h1>
-          <Timeline shop={data.shop} owner={owner} initial={entries} key={first} />
+          {!owner && <p className="hint">Showing your entries only.</p>}
+          <Timeline
+            shop={data.shop}
+            initial={entries}
+            key={first}
+            team={owner ? data.team : undefined}
+            ownerId={owner ? actor : undefined}
+            reverse={owner ? (original) => setStart({ kind: "reversal", original }) : undefined}
+          />
         </section>
       ) : (
         <section className="screen">
@@ -179,7 +256,7 @@ export function ShopScreens({ data, screen, owner }: Props) {
               {inventory ? "Add product" : "Add customer"}
             </button>
           </div>
-          {!inventory && (
+          {!inventory && owner && totals && (
             <dl className="balances">
               {[
                 ["Outstanding", outstanding],
@@ -245,7 +322,14 @@ export function ShopScreens({ data, screen, owner }: Props) {
                       >
                         Adjust stock
                       </button>
-                      <Timeline shop={data.shop} owner={owner} product={p.id} key={first} />
+                      <button
+                        className="text-action mr-3"
+                        onClick={() => setStart({ kind: "edit_product", product: p.id })}
+                      >
+                        Edit product
+                      </button>
+                      {!owner && <p className="text-sm">Showing your own movements only.</p>}
+                      <Timeline shop={data.shop} product={p.id} key={first} />
                     </details>
                   ))
                 : accounts.map((c) => (
@@ -266,7 +350,16 @@ export function ShopScreens({ data, screen, owner }: Props) {
                           Record repayment
                         </button>
                       )}
-                      <Timeline shop={data.shop} owner={owner} customer={c.id} key={first} />
+                      {!c.hasOpening && (
+                        <button
+                          className="text-action mr-3"
+                          onClick={() => setStart({ kind: "opening_debt", customer: c.id })}
+                        >
+                          Add opening udhar
+                        </button>
+                      )}
+                      {!owner && <p className="text-sm">Showing your own entries only.</p>}
+                      <Timeline shop={data.shop} customer={c.id} key={first} />
                     </details>
                   ))}
             </div>

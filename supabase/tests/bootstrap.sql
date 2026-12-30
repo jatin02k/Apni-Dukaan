@@ -15,5 +15,5 @@ grant create on schema public to kirana_migrator;
 grant usage on schema auth to kirana_migrator;
 grant references on auth.users to kirana_migrator;
 -- Simulate a project that auto-grants new public tables to both API roles.
-alter default privileges in schema public grant all on tables to anon, authenticated;
-alter default privileges in schema public grant execute on functions to anon, authenticated;
+alter default privileges for role kirana_migrator in schema public grant all on tables to anon, authenticated;
+alter default privileges for role kirana_migrator in schema public grant execute on functions to anon, authenticated;

@@ -8,13 +8,21 @@ import {
   stockLabel,
   wholeUnit,
   type Kind,
+  type Entry,
   type Snapshot,
   type Command,
 } from "./domain";
 
-export type Start = { kind: Kind; product?: string; customer?: string };
+export type Start = {
+  kind: Kind;
+  product?: string;
+  customer?: string;
+  original?: Entry;
+  invite?: string;
+};
 export type Draft = {
   kind: Kind;
+  original?: Entry;
   fields: Record<string, string>;
   customerCandidates?: string[];
   lines: {
@@ -26,10 +34,28 @@ export type Draft = {
   }[];
 };
 export const emptyLine = { product: "", price: "", quantity: "" };
-export function newDraft(start: Start): Draft {
+export function newDraft(start: Start, shop?: Snapshot): Draft {
+  const fields: Record<string, string> = {
+    product: start.product ?? "",
+    customer: start.customer ?? "",
+    invite: start.invite ?? "",
+  };
+  if (start.kind === "edit_product") {
+    const p = shop?.products.find((p) => p.id === start.product);
+    if (p && p.revision !== undefined) {
+      const price = p.price?.padStart(3, "0");
+      Object.assign(fields, {
+        name: p.name,
+        revision: String(p.revision),
+        price: price ? price.slice(0, -2) + "." + price.slice(-2) : "",
+        threshold: p.threshold ?? "",
+      });
+    }
+  }
   return {
     kind: start.kind,
-    fields: { product: start.product ?? "", customer: start.customer ?? "" },
+    fields,
+    original: start.original,
     lines: [emptyLine],
   };
 }
@@ -55,6 +81,38 @@ export function readLine(line: Draft["lines"][number], shop: Snapshot) {
   const item = { product: p.id, quantity, price: paise(line.price) };
   if (!amount(item)) throw new Error("Line amount must be at least ₹0.01.");
   return item;
+}
+
+export function reversible(e: Entry) {
+  return (
+    !e.reversedBy &&
+    (["sale", "purchase", "expense", "repayment", "opening_debt", "stock_correction"].includes(e.kind) ||
+      (e.kind === "opening_stock" && e.quantity !== null && milli(e.quantity) > BigInt(0)))
+  );
+}
+
+export function inverseRows(e: Entry): [string, string][] {
+  if (!reversible(e)) throw new Error("This entry cannot be reversed.");
+  const rows: [string, string][] = [
+    ["Original", e.kind.replaceAll("_", " ") + (e.name ? " · " + e.name : "")],
+    ["Receipt", e.id],
+  ];
+  if (e.total && e.kind !== "opening_debt")
+    rows.push(["Today’s " + e.kind + " adjustment", rupees(String(-BigInt(e.total)))]);
+  if (e.received) rows.push(["Received adjustment", rupees(String(-BigInt(e.received)))]);
+  if (e.debt) rows.push(["Udhar change", rupees(String(-BigInt(e.debt)))]);
+  if (e.lines.length) {
+    e.lines.forEach((line, i) =>
+      rows.push([
+        i + 1 + ". " + line.name + " stock",
+        (e.kind === "sale" ? "+" : "−") + stockLabel(line.quantity, line.unit),
+      ]),
+    );
+  } else if (e.quantity && e.unit) {
+    const qty = -milli(e.quantity);
+    rows.push(["Stock change", (qty > 0 ? "+" : "") + stockLabel(decimal(qty), e.unit)]);
+  }
+  return rows;
 }
 
 export type Review = { body: Command; rows: [string, string][] };
@@ -144,6 +202,58 @@ export function review(draft: Draft, shop: Snapshot): Review {
       );
     }
     rows.push(["Amount", rupees(total)]);
+  } else if (kind === "invite") {
+    input = { kind, name: f.name, email: f.email?.trim() };
+    rows.push(
+      ["Employee", f.name],
+      ["Account", f.email],
+      ["Access", "Daily operations and personal history"],
+      ["Expires", "7 days"],
+    );
+  } else if (kind === "cancel_invite" || kind === "revoke_employee") {
+    const record = shop.team?.find((i) => i.id === f.invite);
+    if (!record) throw new Error("Employee unavailable.");
+    input = { kind, invite: record.id };
+    rows.push(
+      ["Employee", record.name],
+      ["Account", record.email],
+      ["Action", kind === "cancel_invite" ? "Cancel invitation" : "Revoke shop access"],
+    );
+  } else if (kind === "reversal") {
+    if (!draft.original) throw new Error("Select an entry.");
+    input = { kind, original: draft.original.id, reason: f.reason };
+    rows.push(...inverseRows(draft.original), ["Reason", f.reason]);
+  } else if (kind === "opening_debt") {
+    if (!customer || customer.hasOpening) throw new Error("Check this customer’s opening udhar.");
+    const opening = paise(f.opening ?? "");
+    input = { kind, customer: customer.id, opening, reason: f.reason };
+    rows.push(
+      ["Customer", customerLabel(customer)],
+      ["Opening udhar", rupees(opening)],
+      ["New balance", rupees(String(BigInt(customer.balance) + BigInt(opening)))],
+      ["Reason", f.reason],
+    );
+  } else if (kind === "edit_product") {
+    if (!product || Number(f.revision) !== product.revision)
+      throw new Error("Reopen the product for its latest details.");
+    const price = f.price ? paise(f.price) : undefined;
+    input = {
+      kind,
+      product: product.id,
+      revision: product.revision,
+      name: f.name,
+      price,
+      threshold: f.threshold || undefined,
+    };
+    rows.push(
+      ["Name", product.name + " → " + f.name],
+      [
+        "Selling price",
+        (product.price ? rupees(product.price) : "Unset") + " → " + (price ? rupees(price) : "Unset"),
+      ],
+      ["Low stock at", (product.threshold ?? "Off") + " → " + (f.threshold || "Off")],
+      ["Unit", product.unit],
+    );
   } else if (kind === "product") {
     const price = f.price ? paise(f.price) : undefined;
     input = {
@@ -179,6 +289,13 @@ export function review(draft: Draft, shop: Snapshot): Review {
   const checked = command.safeParse(input);
   if (!checked.success) throw new Error(checked.error.issues[0].message);
   const body = checked.data;
+  if (
+    body.kind === "edit_product" &&
+    product &&
+    body.threshold &&
+    !wholeUnit(product.unit, body.threshold)
+  )
+    throw new Error("Use whole pieces or packs.");
   if (body.kind === "adjustment" && product) {
     if (!wholeUnit(product.unit, body.count)) throw new Error("Use whole pieces or packs.");
     const delta = milli(body.count) - milli(body.expected);

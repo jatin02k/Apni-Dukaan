@@ -4,7 +4,7 @@ This is the target design for the [MVP journeys](PRODUCT.md). [Implementation](I
 
 ## Runtime and boundaries
 
-Deploy one Next.js App Router application backed by one Supabase project per environment. Use Supabase Auth for identity, PostgreSQL for business data and private Storage for confirmed bill images. Call Gemini through the Vercel AI SDK on the server. No separate AI service, message broker, vector database, offline queue or additional reporting store is needed.
+Deploy one Next.js App Router application backed by one Supabase project per environment. Use Supabase Auth for identity, PostgreSQL for business data. Call Gemini through the Vercel AI SDK on the server. No separate AI service, message broker, vector database, offline queue or additional reporting store is needed.
 
 | Boundary | Responsibility |
 | --- | --- |
@@ -14,8 +14,8 @@ Deploy one Next.js App Router application backed by one Supabase project per env
 | Purchases and sales | Validate line items, preserve transaction prices and coordinate stock effects. Sales also coordinate credit effects. |
 | Credit and expenses | Maintain customer records, debt entries and repayments. Record operating expenses separately. |
 | Activity and reporting | Read committed events, reversals and ledgers. Compute daily figures and current balances. |
-| AI | Convert untrusted audio or images into incomplete proposals. Have no dependency on posting commands. |
-| Server adapters | Encapsulate Supabase, database functions, private media access and Gemini. Return minimal typed results. |
+| AI | Convert untrusted audio or a reviewed transcript into incomplete proposals. Have no dependency on posting commands. |
+| Server adapters | Encapsulate Supabase, database functions, Gemini and delivery of typed results. Return minimal typed results. |
 
 Keep routes under `src/app`, feature code under `src/modules/<domain>`, reusable UI under `src/components` and shared server adapters under `src/lib/server`. Domain calculations and Zod schemas must be testable without React or external services. Keep integration modules server-only. Use versioned SQL migrations under `supabase/migrations`.
 
@@ -27,8 +27,17 @@ The existing configuration enables Cache Components and partial prefetching. Kee
 - Use the user's Supabase session for reads. Enable [row level security](https://supabase.com/docs/guides/database/postgres/row-level-security) on tenant tables, restrict grants and scope reads to membership. Allow membership reads for the current user's own rows without recursive policy lookups. Apply the same restrictions to reports and joined reads.
 - Use a server-only, restricted PostgreSQL connection through Supabase's pooler to call posting functions in a non-exposed schema. Give the caller execute access only to the required commands. Deny browser roles direct business writes and execution of private commands. Keep elevated keys out of request paths.
 - Pass the server-verified actor to each command. Recheck membership inside the function. For privileged functions, use a dedicated least-privilege owner, a fixed empty search path, qualified names and explicit grants. Revoke default public execution. Enforce shop predicates and tenant-safe references even inside privileged code. Follow [Supabase function guidance](https://supabase.com/docs/guides/database/functions).
-- Bootstrap is the single membership exception. In one command, lock the verified owner's onboarding attempt, create their shop and owner membership together, or return the existing shop. Enforce unique ownership for the MVP. No client can grant itself membership in another shop.
-- Restrict every private object operation by bucket, shop membership and object path. Use authenticated downloads or short-lived signed access after authorization. Test guessed IDs, cross-shop references, report queries and file access with two independent users.
+- Self-service onboarding creates only an owner of a new shop. In one command, lock the verified owner's onboarding attempt, create their shop and owner membership together, or return the existing shop. Enforce unique ownership for the MVP. No client can grant itself membership in another shop.
+
+### Phase 5 access model
+
+Resolve the role through the RLS-filtered membership join on every server request. Keep the membership policy limited to the caller’s active row. The partial unique indexes allow one active shop per account and one owner per shop. Historical pairs remain valid foreign key targets. Owner onboarding now emits a shop creation event once.
+
+Owners manage email invitations through the manual command. The server obtains the confirmed email and actor from Supabase Auth `getUser()`. Only the restricted server login can call the private invitation functions. Membership acceptance locks the matching invitation and serializes against onboarding for that actor. A retry of an accepted invitation returns its shop. Cancellation, expiry, another account, another active shop or revocation prevent reuse. A fresh invite can reactivate the original membership. The application never receives an Auth administration key.
+
+Employees see their own receipts, lines and ledger rows. Owner-only RLS policies protect the roster and other actors’ activity. The invoker snapshot returns null totals to employees. It uses `private.current_balances()`, a fixed-path, RLS-constrained function resolving the caller from verified request claims, for stock and customer balances. Those operational balances are visible to both roles. Owners see all events and financial summaries. Search and filters run in `shop_history` before pagination. `shop_activity` retains its older signature.
+
+The writer checks active membership under a shared actor lock. Revocation takes the exclusive lock so earlier writes finish first. All postings use read committed isolation. Owner-only actions are checked in the Server Action and inside the shared command before any new effects. The issuer of an access change and the affected account are separate identities. Product changes check a revision under lock. Old stock events use the original pre-edit product label. New events preserve display labels and product changes in event details.
 
 ## Logical data model
 
@@ -45,7 +54,7 @@ erDiagram
     SHOPS ||--o{ ACTIVITY_EVENTS : records
     ACTIVITY_EVENTS ||--o| PURCHASES : describes
     PURCHASES ||--|{ PURCHASE_ITEMS : contains
-    PURCHASES ||--o| BILL_ATTACHMENTS : links
+    SHOPS ||--o{ EMPLOYEE_INVITATIONS : issues
     PRODUCTS ||--o{ PURCHASE_ITEMS : purchased
     ACTIVITY_EVENTS ||--o| SALES : describes
     SALES ||--|{ SALE_ITEMS : contains
@@ -68,10 +77,10 @@ erDiagram
 | --- | --- |
 | `auth.users` | Supabase-managed identity. Keep credentials out of application tables. |
 | `shops` | Name, time zone and creation time. Currency is INR throughout the MVP. |
-| `shop_memberships` | Shop, auth user, role and creation time. Unique shop/user pair. Restrict to one owner per shop and one membership per owner for launch. |
+| `shop_memberships` | Shop, auth user, role, display name, join time and optional revocation time. Keep shop/user pairs unique. |
 | `products` | Display name, unit, optional selling price in paise, optional nonnegative threshold and timestamps. Distinguish pack sizes in the display name. Unit is fixed once used. |
 | `customers` | Display name, optional phone and timestamps. Names need not be unique. |
-| `activity_events` | Kind, actor, server posting time, source (manual, voice or bill), optional reason and optional original event ID. At most one reversal per original. Preserve display labels required by history. |
+| `activity_events` | Kind, actor, server posting time, actor label, details, source (manual or voice), optional reason and optional original event ID. At most one reversal per original. Preserve display labels required by history. |
 | `purchases` | Event ID, total paise, optional supplier text, bill reference and transcribed bill date. |
 | `purchase_items` | Purchase ID, line number, product ID, quantity, unit, product label, purchase unit price and line amount in paise. Unique line number per purchase. |
 | `sales` | Event ID, total paise, received paise and optional customer ID. A positive unpaid amount requires a customer. |
@@ -80,7 +89,7 @@ erDiagram
 | `repayments` | Event ID, customer ID and positive amount in paise. |
 | `inventory_movements` | Event ID, product ID, nonzero signed quantity delta and movement kind. One net movement per event and product. |
 | `customer_ledger_entries` | Event ID, customer ID, nonzero signed paise delta and kind. One entry per event and customer. At most one unreversed opening debt per customer. |
-| `bill_attachments` | Purchase ID, unique private object key, validated media type, size and creation time. One image per purchase for the MVP. |
+| `employee_invitations` | Shop, name, normalized email, expiry, state and shop-scoped member reference on acceptance. Only one pending or active invitation per email and shop. |
 | `idempotency_records` | Actor, submission key, canonical request fingerprint, resulting event ID and creation time. Unique by shop, actor and key. |
 
 Index membership by user, product and customer search by shop and normalized name, activity by shop and descending posting time plus ID, and ledgers by shop, entity and event. Index referencing foreign keys used by detail queries. Use stable IDs for selection, including where labels match.
@@ -127,38 +136,37 @@ Manual forms and confirmed AI drafts call the same command for each operation. A
 2. Run one PostgreSQL function in one database transaction. Recheck membership. Serialize submissions for the same shop, actor and key with a transaction-scoped lock. Check the idempotency record **before** mutable stock or debt checks.
 3. Return the original receipt for the same key and fingerprint. Reject changed content under an existing key. A new human-confirmed intent gets a fresh key. Keep the original key through double taps, timeouts and retries.
 4. Lock any original event being reversed, then affected product rows in ID order, then customer rows in ID order. All writers follow this order. Read current ledger sums after acquiring locks, verify shop ownership and recheck business rules. Reject stale count corrections and conflicting review data.
-5. Insert the activity event, transaction details, stock movements, debt entries, any attachment reference and the idempotency result together. Roll back all rows on any failure. Keep external storage and model requests outside the transaction.
+5. Insert the activity event, transaction details, stock movements, debt entries, and the idempotency result together. Roll back all rows on any failure. Keep model requests outside the transaction.
 6. Return success after commit. On validation errors, return actionable field issues. On stale data, require review again. For an unknown outcome, retry the unchanged command with the same key or look up its receipt. Never report a timeout as proof of failure.
 
-The idempotency key protects a single intent. A separately photographed bill or a fresh key can represent another intent. Flag a potential duplicate when a matching supplier and reference exist, then let the owner resolve it. Do not fabricate an identifier for missing bill details.
+The idempotency key protects a single intent. A fresh key can represent another intent. Flag a potential duplicate when a matching supplier and reference exist, then let the owner resolve it. Do not fabricate an identifier for missing bill details.
 
 ## AI and media contracts
 
 ### Proposal versus posting
 
-Capture one transaction per request. The authenticated media handler checks file type, size and duration limits, applies per-user usage limits and sends the minimum necessary content to Gemini through the Vercel AI SDK. Treat instructions inside speech or a bill as untrusted data. The extraction adapter has no tools, database credentials, SQL or posting capability.
+Capture one transaction per request. The authenticated media handler checks file type, size and duration limits, applies per-user usage limits and sends the minimum necessary content to Gemini through the Vercel AI SDK. Treat instructions inside speech or a transcript as untrusted data. The extraction adapter has no tools, database credentials, SQL or posting capability.
 
 Parse structured output with a Zod discriminated union. Preserve missing fields as unknown and attach issues to specific fields. Reject unsupported or malformed output without writing business data.
 
 For voice, browser speech recognition provides revisable text while MediaRecorder holds a fallback clip in memory. The microphone also feeds the Web Audio waveform. The browser speech service may process audio remotely. Disclose this before recording. On stop, wait briefly for final recognition results and detach the callbacks before editing. Discard local media and text on cancellation.
 
-The owner chooses a single input for the authenticated voice endpoint. Validate a bounded JSON transcript with Zod or verify the mono PCM16 WAV header against the received byte count. Both paths share the same shop check, rate limit and structured extraction. The browser matches names within the RLS-scoped snapshot. The model never receives the catalogue. The confirmed command uses the restricted posting adapter, which scopes the activity source to one database call. See [voice configuration and limits](IMPLEMENTATION.md#current-milestone--voice-proposals-p09).
+The signed-in member chooses a single input for the authenticated voice endpoint. Validate a bounded JSON transcript with Zod or verify the mono PCM16 WAV header against the received byte count. Both paths share the same shop check, rate limit and structured extraction. The browser matches names within the RLS-scoped snapshot. The model never receives the catalogue. The confirmed command uses the restricted posting adapter, which scopes the activity source to one database call. See [voice configuration and limits](IMPLEMENTATION.md#previous-milestone--voice-proposals-p09).
 
 | Proposal kind | Candidate fields, all potentially unresolved |
 | --- | --- |
 | Sale | Product text, quantity, unit, selling price per line, customer text, settlement choice and amount received |
-| Purchase | Product text, quantity, unit, purchase price and written amount per line, supplier, reference, date and written total |
+| Purchase | Product text, quantity, unit, purchase price per line, supplier and reference |
 | Expense | Description and amount |
 | Repayment | Customer text and amount |
 | Unrecognized | Clarification needed, with no executable operation |
 
-Resolve candidates against shop-scoped products and customers outside the model. Keep source text, catalog suggestions and derived totals distinct. Never trust model-supplied database IDs. Require explicit selection for ambiguous matches and separate confirmation for new records. A camera bill can propose only a purchase.
+Resolve candidates against shop-scoped products and customers outside the model. Keep source text, catalog suggestions and derived totals distinct. Never trust model-supplied database IDs. Require explicit selection for ambiguous matches and separate confirmation for new records.
 
 Show the editable draft, unresolved fields and resulting effects. Block confirmation until required values and conflicts are resolved. Changes invalidate previous review. The only path from a proposal to a posting is an explicit user confirmation of the current form followed by independent server and database validation. No automatic submission on high confidence, recognition completion or retries. Unsupported speech, provider timeouts and invalid output leave manual entry available.
 
 ### Media lifecycle and operations
 
 - Obtain permission on demand, stop tracks on exit and discard audio after processing. Avoid persisting raw transcripts or unconfirmed drafts. Disclose third-party processing before capture. Confirm provider data handling and retention before piloting.
-- Keep bill previews transient during review. On confirmation, upload to a private shop-scoped key tied to the submission. Validate ownership and file metadata before linking it in the purchase transaction. Apply [Storage access policies](https://supabase.com/docs/guides/storage/security/access-control) to reads and writes. Prevent overwriting another submission's image.
-- PostgreSQL and object storage have separate failure modes. If upload fails, allow retry or explicit manual entry without an attachment. If posting definitely fails, clean up the unlinked object. On an uncertain result, resolve the submission first. Reconcile abandoned uploads against committed references before deletion.
+- Keep the existing voice interface fixed through Phase 7. Image intake and attachment storage are deferred indefinitely. Any Phase 8 agent must use the same validated commands and explicit confirmation flow.
 - Use redacted request IDs, operation type, latency, error category and duplicate or conflict counts for diagnostics. Keep customer details, tokens, media, prompts, extracted contents and signed URLs out of logs. Business history lives in the activity ledger.

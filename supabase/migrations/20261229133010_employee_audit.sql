@@ -60,10 +60,12 @@ create policy personal_activity on public.activity_events as restrictive for sel
 do $$
 declare t text;
 begin
-  foreach t in array array['sales','purchases','expenses','repayments','sale_items','purchase_items'] loop
+  foreach t in array array['sales','purchases','expenses','repayments','sale_items','purchase_items',
+      'customer_ledger_entries','inventory_movements'] loop
     execute format('create policy visible_document on public.%I as restrictive for select to authenticated
       using (%I in (select id from public.activity_events))',t,
-      case t when 'sale_items' then 'sale_id' when 'purchase_items' then 'purchase_id' else 'id' end);
+      case t when 'sale_items' then 'sale_id' when 'purchase_items' then 'purchase_id'
+        when 'customer_ledger_entries' then 'event_id' when 'inventory_movements' then 'event_id' else 'id' end);
   end loop;
 end;
 $$;
@@ -184,7 +186,7 @@ begin
     if not coalesce(body->>'reason' ~ '[^[:space:]]',false) or length(body->>'reason')>240 then
       raise exception 'Reason required';
     end if;
-    perform pg_advisory_xact_lock(hashtextextended(body->>'original',2));
+    perform pg_advisory_xact_lock(hashtextextended((body->>'original')::uuid::text,2));
     select * into original from public.activity_events
       where shop_id=p_shop and id=(body->>'original')::uuid;
     if not found or original.kind not in ('sale','purchase','repayment','expense','opening_debt','opening_stock','stock_correction')
@@ -206,7 +208,7 @@ begin
     end if;
     insert into public.activity_events(id,shop_id,actor_id,kind,reason,original_id,posted_at,details)
       values(p_event,p_shop,p_actor,'reversal',btrim(body->>'reason'),original.id,clock_timestamp(),
-        jsonb_build_object('originalKind',original.kind));
+        jsonb_build_object('originalKind',original.kind,'name',original.details->>'name'));
     insert into public.inventory_movements(shop_id,event_id,kind,product_id,unit,quantity_delta)
       select p_shop,p_event,'reversal',product_id,unit,-quantity_delta
       from public.inventory_movements where shop_id=p_shop and event_id=original.id order by product_id;
@@ -501,6 +503,36 @@ begin
 end;
 $$;
 
+-- Give staff the operational balances needed to serve a customer without
+-- exposing another actor's ledger rows or the shop's cash flow through REST.
+grant execute on function private.onboarding_owner() to kirana_writer;
+create function private.current_balances()
+returns table(entity uuid,inventory boolean,balance numeric,has_opening boolean)
+language plpgsql stable security definer set search_path='' as $$
+declare
+  actor uuid := private.onboarding_owner();
+  tenant uuid;
+begin
+  if actor is null then return; end if;
+  perform set_config('kirana.actor',actor::text,true);
+  select shop_id into tenant from public.shop_memberships where user_id=actor and revoked_at is null;
+  if not found then return; end if;
+  perform set_config('kirana.shop',tenant::text,true);
+  return query
+    select m.product_id,true,sum(m.quantity_delta),false from public.inventory_movements m
+      where m.shop_id=tenant group by m.product_id
+    union all
+    select d.customer_id,false,sum(d.delta_paise),
+      bool_or(d.kind='opening_debt' and rev.id is null)
+      from public.customer_ledger_entries d left join public.activity_events rev
+        on rev.shop_id=d.shop_id and rev.original_id=d.event_id
+      where d.shop_id=tenant group by d.customer_id;
+end;
+$$;
+revoke all on function private.current_balances() from public,anon,authenticated;
+grant execute on function private.current_balances() to authenticated;
+alter function private.current_balances() owner to kirana_writer;
+
 revoke create on schema private from kirana_writer;
 revoke kirana_writer from current_user;
 
@@ -548,9 +580,9 @@ create function public.shop_history(
     'lines',coalesce((select jsonb_agg(jsonb_build_object('name',l.product_label,'unit',l.unit,
        'quantity',l.quantity::text,'price',l.unit_price_paise::text,'amount',l.amount_paise::text)
        order by l.line_number) from (
-         select line_number,product_label,unit,quantity,unit_price_paise,amount_paise from public.purchase_items where purchase_id=e.id and shop_id=e.shop_id
+         select line_number,product_label,unit,quantity,unit_price_paise,amount_paise from public.purchase_items where purchase_id=coalesce(e.original_id,e.id) and shop_id=e.shop_id
          union all
-         select line_number,product_label,unit,quantity,unit_price_paise,amount_paise from public.sale_items where sale_id=e.id and shop_id=e.shop_id
+         select line_number,product_label,unit,quantity,unit_price_paise,amount_paise from public.sale_items where sale_id=coalesce(e.original_id,e.id) and shop_id=e.shop_id
        ) l),'[]'::jsonb)
   ) order by e.posted_at desc,e.id desc),'[]'::jsonb)
   from events e
@@ -562,7 +594,7 @@ create function public.shop_history(
   left join public.customer_ledger_entries d on d.event_id=e.id and d.shop_id=e.shop_id
   left join public.customers c on c.id=coalesce(d.customer_id,e.id)
   left join public.inventory_movements m on m.event_id=e.id and m.shop_id=e.shop_id
-    and (e.kind in ('stock_correction','opening_stock') or m.product_id=product_filter)
+    and (e.kind in ('stock_correction','opening_stock') or e.details->>'originalKind' in ('stock_correction','opening_stock') or m.product_id=product_filter)
   left join public.products p on p.id=coalesce(m.product_id,(e.details->>'product')::uuid,e.id);
 $$;
 revoke all on function public.shop_history(integer,date,text,uuid,uuid,uuid,text,text) from public,anon;
@@ -579,6 +611,7 @@ $$;
 create or replace function public.shop_snapshot() returns jsonb
 language sql stable security invoker set search_path='' as $$
   with today as (select (now() at time zone 'Asia/Kolkata')::date as day),
+  balances as materialized (select * from private.current_balances()),
   me as (select role,user_id from public.shop_memberships where user_id=(select auth.uid())),
   totals as (
     select coalesce(sum(sign*s.total_paise),0)::text sales, coalesce(sum(sign*s.received_paise),0)::text received,
@@ -601,15 +634,12 @@ language sql stable security invoker set search_path='' as $$
     'entries', public.shop_history(),
     'products',coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'unit',p.unit,
       'revision',p.revision,'price',p.selling_price_paise::text,'threshold',p.low_stock_threshold::text,
-      'stock',coalesce(m.stock,0)::text) order by p.name,p.id)
-      from public.products p left join (select product_id,sum(quantity_delta) stock
-        from public.inventory_movements group by product_id) m on m.product_id=p.id),'[]'::jsonb),
+      'stock',coalesce(m.balance,0)::text) order by p.name,p.id)
+      from public.products p left join balances m on m.inventory and m.entity=p.id),'[]'::jsonb),
     'customers',coalesce((select jsonb_agg(jsonb_build_object('id',c.id,'name',c.name,'phone',c.phone,
       'balance',coalesce(d.balance,0)::text,
-      'hasOpening',exists(select from public.customer_ledger_entries l where l.customer_id=c.id
-        and l.kind='opening_debt' and not exists(select from public.activity_events rev where rev.original_id=l.event_id))) order by c.name,c.id)
-      from public.customers c left join (select customer_id,sum(delta_paise) balance
-        from public.customer_ledger_entries group by customer_id) d on d.customer_id=c.id),'[]'::jsonb)
+      'hasOpening',coalesce(d.has_opening,false)) order by c.name,c.id)
+      from public.customers c left join balances d on not d.inventory and d.entity=c.id),'[]'::jsonb)
   ) from today cross join totals;
 $$;
 revoke all on function public.shop_snapshot() from public,anon;

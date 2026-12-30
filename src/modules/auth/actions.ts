@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect, RedirectType } from "next/navigation";
 import { callbackUrl, supabaseConfig } from "@/lib/server/config";
 import { ownerSession, supabase } from "@/lib/server/supabase";
+import { acceptInvite } from "@/lib/server/posting";
+import { invitation } from "@/modules/transactions/domain";
 import { emailAddress, modes, newPassword, shopName } from "./validation";
 
 type Result = { error?: string; notice?: string };
@@ -63,4 +65,18 @@ export async function submit(mode: string, _previous: Result, form: FormData): P
   if (error) return { error: "Couldn’t create an account. Check your details or try again later." };
   if (data.session) open("/");
   return { notice: "Open the confirmation link in your email in this browser to continue." };
+}
+
+export async function join(_previous:Result,form:FormData):Promise<Result>{
+  const selected=invitation.safeParse({shop:form.get("shop"),id:form.get("invite")});
+  const session=await ownerSession();
+  if(!selected.success || !session.confirmed) return {error:"Confirm your email and check the invitation."};
+  try {
+    if(!await acceptInvite(session.actor,session.email,selected.data.shop,selected.data.id)) return unavailable;
+  }catch(error){
+    if(error instanceof Error && "code" in error && error.code==="42501")
+      return {error:"This invitation is no longer available. Ask the owner to check your access."};
+    return {error:"Couldn’t verify your access. Retry the same invitation."};
+  }
+  open("/");
 }

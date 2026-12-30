@@ -106,3 +106,32 @@ test("manual posting reconciles stock, sales, credit and expenses", async ({ pag
   await expect(dialog).toContainText("₹25");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("manual catalogue edits keep original product history", async ({ page }, info) => {
+  test.skip(!process.env.KIRANA_TEST_SOCKET, "Requires disposable PostgreSQL");
+  await page.goto("/auth?mode=signup");
+  await page.getByLabel("Email address").fill("products-" + info.project.name + "@example.invalid");
+  await page.getByLabel(/Password/).fill("fixture-only");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click("Create account");
+  await page.getByLabel("Shop name").fill("New shop");
+  await click("Create shop");
+  await page.getByRole("link", { name: "Inventory" }).click();
+  await click("Add product");
+  await page.getByLabel("Product name").fill("Tea");
+  await page.getByRole("combobox", { name: "Unit" }).selectOption("pack");
+  await page.getByLabel("Opening stock").fill("5");
+  await click("Review product");
+  await click("Confirm product");
+  await page.locator("summary").getByText("Tea", { exact: true }).click();
+  await click("Edit product");
+  await page.getByLabel("Product name").fill("Tea leaf");
+  await page.getByLabel("Selling price").fill("40.05");
+  await click("Review product changes");
+  await click("Confirm product changes");
+  await expect(page.locator("summary:visible")).toContainText("₹40.05");
+  await page.getByRole("link", { name: "Activity" }).click();
+  await expect(page.getByText("Opening stock · Tea", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /Product changed · Tea leaf/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Previous nameTea");
+});

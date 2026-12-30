@@ -42,7 +42,7 @@ createServer(async (req, res) => {
   };
 
   if (pathname === "/auth/v1/signup") {
-    const account = { user: { id: randomUUID(), email: body.email, aud: "authenticated" }, password: body.password };
+    const account = { user: { id: randomUUID(), email: body.email, email_confirmed_at:new Date().toISOString(), aud: "authenticated" }, password: body.password };
     if (db) await db`insert into auth.users(id) values (${account.user.id})`;
     users.set(body.email, account);
     if (body.email.startsWith("confirm-")) {
@@ -77,23 +77,28 @@ createServer(async (req, res) => {
     sessions.delete(token);
     return finish({});
   }
-  if (pathname === "/rest/v1/shops") return finish(account.shop ? [account.shop] : []);
+  if (pathname === "/rest/v1/shops") {
+    if(db) return finish(await rpc(account,sql=>sql`select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'name',s.name,
+        'shop_memberships',jsonb_build_array(jsonb_build_object('role',m.role)))),'[]') result
+        from public.shops s join public.shop_memberships m on m.shop_id=s.id`));
+    return finish(account.shop ? [{...account.shop,shop_memberships:[{role:"owner"}]}] : []);
+  }
   if (pathname === "/rest/v1/rpc/onboard_shop") {
     if (Object.keys(body).join() !== "shop_name") return finish({}, 400);
     const id = db ? await rpc(account, sql => sql`select public.onboard_shop(${body.shop_name}) as result`) : randomUUID();
     account.shop ??= { id, name: body.shop_name };
     return finish(account.shop.id);
   }
-  if (account.shop && pathname === "/rest/v1/rpc/shop_snapshot") {
+  if ((db || account.shop) && pathname === "/rest/v1/rpc/shop_snapshot") {
     if (db) return finish(await rpc(account, sql => sql`select public.shop_snapshot() as result`));
     return finish({shop:account.shop.id,today:new Date().toISOString().slice(0,10),
       totals:{sales:"0",received:"0",credit:"0",repayments:"0",purchases:"0",expenses:"0"},
       products:[], customers:[], entries:[]});
   }
-  if (db && account.shop && pathname === "/rest/v1/rpc/shop_activity") {
-    return finish(await rpc(account, sql => sql`select public.shop_activity(${body.page_offset},
+  if (db && pathname === "/rest/v1/rpc/shop_history") {
+    return finish(await rpc(account, sql => sql`select public.shop_history(${body.page_offset},
       ${body.day_filter ?? null},${body.kind_filter ?? null},${body.product_filter ?? null},
-      ${body.customer_filter ?? null}) as result`));
+      ${body.customer_filter ?? null},${body.actor_filter ?? null},${body.source_filter ?? null},${body.search_filter ?? null}) as result`));
   }
   if (account.shop && searchParams.get("shop_id") === "eq." + account.shop.id) return finish([]);
   finish({}, 404);

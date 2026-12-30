@@ -7,6 +7,7 @@ select user_id as actor, shop_id as shop, gen_random_uuid() as submission
 set local role kirana_app;
 select private.post_voice_transaction(:'actor', :'shop', :'submission', :'body') as original \gset
 reset role;
+set local role kirana_migrator;
 \ir ../migrations/20261229133010_employee_audit.sql
 set local role kirana_app;
 select private.post_voice_transaction(:'actor', :'shop', :'submission', :'body') <> :'original' as changed \gset

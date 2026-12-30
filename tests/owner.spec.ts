@@ -68,7 +68,7 @@ test("owner setup, session isolation, sign-out and password recovery", async ({ 
   await page.getByLabel("Shop name").fill(name);
   await page.getByRole("button", { name: "Create shop" }).click();
   await expect(page.getByRole("banner")).toContainText(name);
-  await expect(page.getByText("No entries yet")).toBeVisible();
+  await expect(page.getByText(process.env.KIRANA_TEST_SOCKET ? /Shop created · Kavita Stores/ : "No entries yet")).toBeVisible();
   await page.goto("/onboarding");
   await expect(page).toHaveURL("/");
   await page.getByRole("link", { name: "Inventory" }).click();

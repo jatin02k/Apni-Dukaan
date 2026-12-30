@@ -4,7 +4,7 @@ import { useActionState } from "react";
 import Link from "next/link";
 import { Store } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { submit } from "./actions";
+import { submit,join } from "./actions";
 import type { Mode } from "./validation";
 
 const copy = {
@@ -12,10 +12,22 @@ const copy = {
   signup: ["Create your account", "Use your own email address to manage your shop.", "Create account"],
   forgot: ["Reset your password", "Enter your account email to get a recovery link.", "Send reset link"],
   reset: ["Choose a new password", "Use at least 8 characters.", "Update password"],
-  onboard: ["Name your shop", "This name will appear on your shop dashboard.", "Create shop"],
+  onboard: ["Name your shop", "For new owners only. Employees should sign in with their invited email and choose Join shop.", "Create shop"],
 };
 
-export function OwnerForm({ mode, expired = false }: { mode: Mode; expired?: boolean }) {
+function JoinForm({invite}:{invite:Invite}){
+  const [state,action,pending]=useActionState(join,{});
+  return <form action={action} className="entry-fields mb-4 rounded-xl bg-secondary p-4">
+    <input name="shop" type="hidden" value={invite.shop}/>
+    <input name="invite" type="hidden" value={invite.id}/>
+    <p className="text-sm">You’ve been invited to join <strong className="wrap-anywhere">{invite.name}</strong> as an employee. You can belong to one shop at a time.</p>
+    <button className="save-entry" disabled={pending}>{pending?"Joining…":"Join shop"}</button>
+    {state.error && <p role="alert">{state.error}</p>}
+  </form>
+}
+
+type Invite={shop:string;id:string;name:string};
+export function OwnerForm({ mode, expired = false, invites }: { mode: Mode; expired?: boolean; invites?:Invite[] | null }) {
   const [result, action, pending] = useActionState(submit.bind(null, mode), {});
   const [heading, subtitle, button] = copy[mode];
   const input = "mt-1.5 block min-h-12 w-full rounded-xl border bg-white px-3 text-base font-normal";
@@ -26,6 +38,8 @@ export function OwnerForm({ mode, expired = false }: { mode: Mode; expired?: boo
         Kirana Agent
       </div>
       <div className="rounded-2xl border bg-card p-5 sm:p-7">
+        {invites?.map(i=><JoinForm key={i.id} invite={i}/>)}
+        {invites===null && <p className="hint mb-3">Couldn’t check employee invitations. Verify your email and <a className="underline" href="/onboarding">try again</a> before creating a separate shop.</p>}
         <h1 className="text-2xl font-bold tracking-tight">{heading}</h1>
         <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
         {expired && <p role="alert" className="mt-4 text-sm text-destructive">This link is invalid or expired. Request a new one.</p>}
