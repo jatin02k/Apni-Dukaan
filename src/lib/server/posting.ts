@@ -31,6 +31,16 @@ function database() {
   return connection;
 }
 
+export async function salePrices(actor: string, { shop, key, body }: Submission) {
+  const sql = database();
+  if (!sql || body.kind !== "sale") return null;
+  const ids = [...new Set(body.lines.map((line) => line.product))];
+  const [row] = await sql<
+    { result: { retry: true } | { prices: Record<string, string | null> } }[]
+  >`select private.sale_prices(${actor}::uuid,${shop}::uuid,${key}::uuid,${ids}::uuid[]) as result`;
+  return row.result;
+}
+
 export async function commit(actor: string, { shop, key, body, source }: Submission) {
   const sql = database();
   if (!sql) return null;

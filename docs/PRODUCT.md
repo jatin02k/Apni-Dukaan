@@ -1,10 +1,12 @@
-# Kirana Agent product specification
+# Apni Dukaan product specification
 
-**Status** — MVP requirements and proposed defaults. [Architecture](ARCHITECTURE.md) describes the target system and [Implementation](IMPLEMENTATION.md) defines delivery gates.
+**Status** — Approved wholesale pilot direction. Phase 6 features below describe future work. [Architecture](ARCHITECTURE.md) describes the target system and [Implementation](IMPLEMENTATION.md) defines delivery gates.
 
 ## Purpose and boundaries
 
-A shopkeeper should be able to record a sale while serving a customer, check stock and answer “How much does this customer owe?” from a phone. Voice is one tap away from every main screen. Every supported transaction also has a manual form. The shopkeeper always controls what gets recorded.
+An absent wholesale shop owner needs to see what was sold, what remains, how money was reported and who recorded it. Employees should be able to serve a customer quickly without seeking approval for ordinary sales. The owner can investigate discrepancies by comparing recorded transactions with physical counts, cash handovers and independent UPI records. An unrecorded physical sale is invisible to software. A discrepancy alone cannot identify its cause.
+
+Use a small number of plain-language figures with details on demand. Exclude GST accounting, advanced analytics, barcode scanning, gateways and ERP features. Keep the existing voice button and a complete manual path.
 
 The MVP needs an internet connection. It excludes offline operation, translated UI, payment collection or transfers, hardware scanners, customer accounts and full accounting. “Received” records money already received outside the app. Customers are shop-owned records with no login.
 
@@ -14,11 +16,11 @@ Manual entry takes priority. Existing voice support stays fixed through Phase 7.
 
 | Bottom navigation | Primary actions |
 | --- | --- |
-| Home | Start a sale, purchase, expense or repayment. See low stock. Owners also see daily totals and manage employees. |
-| Inventory | Search products, add a product, inspect movements and correct a count. |
+| Home | Start sales and repayments. Owners also record purchases and expenses, see daily totals and manage employees. |
+| Inventory | Check stock and movements. Owners manage products and correct counts. |
 | Voice | Center button opens recording with a visible stop and cancel control. |
-| Udhar | Search customers, see balances and record repayments. |
-| Activity | Find a posted entry, inspect its details or start a reversal. |
+| Udhar | Find a customer, check the balance and record a repayment. |
+| Activity | Find a posted entry, inspect its details or start an owner-only reversal. |
 
 Use a warm off-white canvas, deep forest-green primary actions and muted sage highlights. Prefer compact lists, aligned rupee amounts, simple separators and restrained type. Avoid gradients, glass effects, grids of cards and generic AI dashboard decoration. Keep totals and confirmation reachable above the bottom navigation and device safe area.
 
@@ -44,7 +46,7 @@ An owner signs up or signs in, completes any required verification and names the
 
 ### P02 — Set up inventory and correct a count
 
-Search by product name before adding a product. Enter a distinct name or pack size and a fixed unit. Optionally enter a selling price and reorder threshold. Explicitly choose zero starting stock or supply a counted opening quantity. Packaged units must be whole. Loose kg and litre quantities allow three decimal places.
+Only owners set up products, opening stock, prices and stock corrections. Search by product name before adding a product. Enter a distinct name or pack size and a fixed unit. Optionally enter a selling price and reorder threshold. Explicitly choose zero starting stock or supply a counted opening quantity. Packaged units must be whole. Loose kg and litre quantities allow three decimal places.
 
 Show on-hand stock and movement history. To correct a mismatch, enter the actual count and a reason. Review the difference against the current count before confirming. If the recorded count changed during review, refresh and ask again.
 
@@ -52,11 +54,13 @@ Show on-hand stock and movement history. To correct a mismatch, enter the actual
 
 ### P03 — Enter a purchase manually
 
-From Home, choose Purchase. Select products, enter quantities and purchase prices per unit, and optionally add supplier text and a bill reference. Show line amounts, total and stock increases. Let the user add a missing product through an explicit separate action.
+As owner, choose Purchase from Home. Select products, enter quantities and purchase prices per unit, and optionally add supplier text and a bill reference. Show line amounts, total and stock increases. Let the user add a missing product through an explicit separate action.
 
 **Pass** — Buying 2 units at ₹10 adds 2 to stock and ₹20 to purchases once. The existing selling price stays unchanged. An invalid line prevents the whole purchase from posting. Purchases are tracked separately from operating expenses.
 
 ### P04 — Record a sale
+
+For manual sales, selecting a product fills the owner's current price. A product without a selling price must be priced before sale. Employees cannot edit the price. An owner may enter a one-off price with a reason. Show the original and charged prices in review and Activity. A stale price requires another review. No employee sale requires owner approval.
 
 From Home, select products and quantities, review unit selling prices and choose paid in full, fully on udhar or partly paid. Selecting paid in full sets received to the total. Fully on udhar sets it to zero. For partial payment, enter the actual amount received. Select a customer whenever a balance remains.
 
@@ -64,13 +68,13 @@ From Home, select products and quantities, review unit selling prices and choose
 
 ### P05 — Manage udhar and repayments
 
-Search customers by name and use optional phone details to distinguish similar names. Add a customer explicitly. Enter existing debt as a single opening balance with a reason. Reverse a mistaken opening balance before replacing it. Show the chronological ledger and outstanding amount. Select **Record repayment**, enter the amount received and review the resulting balance.
+Search customers by name and use optional phone details to distinguish similar names. Add a customer explicitly. Only an owner can enter existing debt as a single opening balance with a reason. Reverse a mistaken opening balance before replacing it. Show the chronological ledger and outstanding amount. Select **Record repayment**, enter the amount received and review the resulting balance.
 
 **Pass** — A ₹20 repayment against ₹50 leaves ₹30 outstanding. Another ₹30 clears it. Zero, negative or excess repayments fail. Opening debt and repayments do not increase sales or change inventory. Two similarly named customers keep independent balances.
 
 ### P06 — Record an expense
 
-Choose Expense, describe the operating cost, enter the amount and confirm. Show the posted entry in Activity.
+As owner, choose Expense, describe the operating cost, enter the amount and confirm. Show the posted entry in Activity.
 
 **Pass** — A ₹7 expense increases today's expenses by ₹7 exactly once. It has no effect on inventory, sales or customer debt. Reject zero, negative or missing amounts.
 
@@ -92,7 +96,7 @@ Tap Voice, choose a speaking language when live transcription is available, then
 
 Show the editable interpretation, any uncertain fields and the same review as manual entry. Let the user resolve matches, edit, start over or cancel. Recording stops on exit. Neither stopping nor preparing a draft saves a transaction.
 
-**Pass** — “Ravi ko do packet chai udhar” can propose a credit sale. Multiple Ravis or tea packs require selection. An unstated price requires explicit review of a catalog suggestion or manual entry. Nothing posts until the user confirms. Unsupported requests, unclear speech and multiple transactions in one recording lead to clarification or manual entry.
+**Pass** — “Ravi ko do packet chai udhar” can propose a credit sale. Multiple Ravis or tea packs require selection. An unstated sale price requires explicit review of the listed price. Only the owner can override a sale price with a reason. Employee voice drafts are limited to sales and repayments. Nothing posts until the user confirms. Unsupported requests, unclear speech and multiple transactions in one recording lead to clarification or manual entry.
 
 ### P10 — Manage employees
 
@@ -100,7 +104,12 @@ An owner opens **Home → Manage employees**, enters the employee’s name and e
 
 | Capability | Owner | Employee |
 | --- | --- | --- |
-| Sales, purchases, expenses, repayments, credit, products, customers, opening balances and counts | Yes | Yes |
+| Sales including udhar at list price, repayments and new customers without debt | Yes | Yes |
+| Purchases, expenses, products, pricing, opening balances and stock corrections | Yes | No |
+| One-off sale price with a mandatory reason | Yes | No |
+| Customer phone and debt list | Full | Masked phone suffix and selected account balance only |
+| Physical count observation (future Phase 6C) | Yes | Yes |
+| UPI verification and cash handover checks (future Phase 6C) | Yes | No |
 | Current product stock and individual customer balances | Yes | Yes |
 | Activity and ledger details | Shop-wide | Own entries |
 | Daily financial totals, employee management and reversals | Yes | No |
@@ -109,9 +118,27 @@ An owner opens **Home → Manage employees**, enters the employee’s name and e
 
 ### P11 — Edit a product
 
-Choose **Inventory → Edit product**. Review changes to the name, selling price and low-stock threshold. Preserve the unit. Use Adjust stock for a physical count and Purchase for incoming purchases.
+As owner, choose **Inventory → Edit product**. Review changes to the name, selling price and low-stock threshold. Preserve the unit. Use Adjust stock for a physical count and Purchase for incoming purchases.
 
 **Pass** — The audit entry records previous and new settings. Earlier quantities, prices and product labels stay unchanged. A concurrent edit requires fresh review.
+
+## Approved follow-up journeys — Phase 6 only
+
+### P12 — Whole bags and fast sales (6A)
+
+An owner can define a 30 kg bag as a whole pack with a weight. Loose rice is a separate stock item. Never automatically convert between them. Offer frequent products, search, simple quantity controls and an explicit confirmation showing the total. Target ten seconds for an ordinary paid sale on a representative phone. Preserve multi-item sales, review for exceptions and the existing visual system.
+
+### P13 — Collections (6B)
+
+Support a single payment method per receipt, cash or UPI. Full credit receives zero and needs no method. Partial sales require a customer and record one method for the paid portion. Repayments use one method and affect neither stock nor revenue. Historical methods stay unknown. Prefer payments directly to the owner's UPI account.
+
+### P14 — Owner checks and overview (6C)
+
+- Show today's sales, cash collected, reported UPI, outstanding debt, products sold and remaining, recent staff activity and outstanding discrepancies. Refresh on return and display an update time. Avoid charts and unsolicited notifications.
+- Compare goods sold at authorized transaction prices with cash and UPI received at sale plus new credit. Show repayments separately. A ₹2,000 sale with ₹500 cash creates ₹1,500 debt. A later ₹300 UPI repayment leaves ₹1,200 due and sales at ₹2,000.
+- The owner compares each reported UPI receipt against the bank or UPI app and marks it matched or flagged. Keep pending reports distinct. A check never records another payment.
+- Compare one actual daily cash handover with cash received from sales and repayments. Purchases and expenses normally use separate money. If a payout uses collections, deduct only the actual documented cash outflow once. Keep starting float separate.
+- Record expected and counted stock even if they match. Employee counts are unverified observations. A mismatch prompts owner review and a fresh check if stock changed. Correct stock only through a separate owner-authorized adjustment with a reason.
 
 ## Assumptions and decision register
 
@@ -122,10 +149,10 @@ These are working defaults for planning. Revisit each before its listed phase. R
 | Sign-in and recovery | Supabase email/password with email recovery. Check suitability for pilot owners. | Phase 1 |
 | Shop access | One owner per shop and one active shop per user. Named employees join by verified email. No shop switching. | Phase 5 |
 | Language and business day | English UI, INR, Asia/Kolkata, server posting time. No backdating from bill dates. | Phase 1 |
-| Quantities and shortages | Whole pieces or packs, kg and litres to three decimals. No automatic pack conversions or negative stock. | Phase 2 |
+| Quantities and shortages | Whole pieces or packs including bags, separate loose kg and litres to three decimals. No automatic pack conversions or negative stock. | Phase 2 |
 | Rounding | Round each exact line amount half up to one paisa, then sum. Confirm against representative receipts. | Phase 3 |
 | Purchase scope | Capture purchase value and optional supplier text. Defer supplier balances, separate tax computation, discounts and returns. Decide how pilot shops will handle such bills. | Phase 3 |
 | Credit | Allow opening balances, full and partial credit sales and repayments against the customer balance. No invoice allocation or advances. | Phase 4 |
-| Corrections and reports | Full linked reversals on posting day. Keep the existing low-stock view. Decide report and notification scope separately. | Phase 6 |
+| Corrections and reports | Full linked reversals on posting day. Keep the existing low-stock view. Limit reporting to the approved owner overview and in-app discrepancies. | Phase 6 |
 | Voice and model quality | Target Hindi, Hinglish and English speech. Select a Gemini model, supported devices, evaluation set, quality targets, latency and cost limits using pilot evidence. | Phase 9 |
 | Media and privacy | Discard audio after processing. Confirm speech provider handling before piloting. Image uploads are deferred indefinitely. | Phase 7 |

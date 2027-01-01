@@ -12,6 +12,7 @@ import {
   ShoppingBag,
 } from "lucide-react";
 import { Filters, NoResults, SearchBox } from "@/modules/shop/ui";
+import { customerBalance } from "./actions";
 import { ActivityRow, Timeline } from "./activity";
 import { Editor } from "./editor";
 import { isLow, milli, rupees, stockLabel, type Snapshot, type Role } from "./domain";
@@ -25,6 +26,25 @@ const shortcuts = [
   ["expense", "Expense", ReceiptIndianRupee, "peach"],
   ["repayment", "Repayment", HandCoins, "teal"],
 ] as const;
+
+function AccountBalance({ shop, customer }: { shop: string; customer: string }) {
+  const [balance, setBalance] = useState<string | null>();
+  const [pending, setPending] = useState(false);
+  if (balance != null) return <p className="hint">Outstanding {rupees(balance)}</p>;
+  return (
+    <button
+      className="text-action mr-3"
+      disabled={pending}
+      onClick={async () => {
+        setPending(true);
+        setBalance(await customerBalance(shop, customer).catch(() => null));
+        setPending(false);
+      }}
+    >
+      {pending ? "Checking…" : balance === null ? "Retry balance lookup" : "Check balance"}
+    </button>
+  );
+}
 
 function Summary({ data }: { data: Snapshot }) {
   if (!data.totals) return null;
@@ -127,7 +147,9 @@ export function ShopScreens({ data, screen, role, actor }: Props) {
   const { products, customers, entries, totals } = data;
   const low = products.filter(isLow);
   const borrowers = customers.filter((c) => c.balance !== "0").length;
-  const outstanding = rupees(String(customers.reduce((sum, c) => sum + BigInt(c.balance), BigInt(0))));
+  const outstanding = rupees(
+    String(customers.reduce((sum, c) => sum + BigInt(c.balance ?? "0"), BigInt(0))),
+  );
   const inventory = screen === "Inventory";
   const matches = (text: string) => text.toLowerCase().includes(query.trim().toLowerCase());
   const visibleProducts = products.filter(
@@ -170,15 +192,21 @@ export function ShopScreens({ data, screen, role, actor }: Props) {
       {screen === "Home" ? (
         <>
           {owner ? <Summary data={data} /> : <h1 className="mb-3 text-xl font-bold">Shop entries</h1>}
-          <section aria-label="Quick actions" className="shortcuts">
-            {shortcuts.map(([kind, label, Icon, color]) => (
-              <button key={kind} className="shortcut" onClick={() => setStart({ kind })}>
-                <span className={"badge-icon " + color}>
-                  <Icon size={21} />
-                </span>
-                {label}
-              </button>
-            ))}
+          <section
+            aria-label="Quick actions"
+            className="shortcuts"
+            style={owner ? undefined : { gridTemplateColumns: "1fr 1fr" }}
+          >
+            {shortcuts
+              .filter(([kind]) => owner || kind === "sale" || kind === "repayment")
+              .map(([kind, label, Icon, color]) => (
+                <button key={kind} className="shortcut" onClick={() => setStart({ kind })}>
+                  <span className={"badge-icon " + color}>
+                    <Icon size={21} />
+                  </span>
+                  {label}
+                </button>
+              ))}
           </section>
           {owner && <Employees data={data} start={setStart} />}
           <div className="overview">
@@ -213,7 +241,7 @@ export function ShopScreens({ data, screen, role, actor }: Props) {
                 </h2>
                 <Link href="/inventory?filter=low">View all</Link>
               </div>
-              {!products.length ? (
+              {!products.length && owner ? (
                 <button className="text-action" onClick={() => setStart({ kind: "product" })}>
                   Add your first product
                 </button>
@@ -249,12 +277,14 @@ export function ShopScreens({ data, screen, role, actor }: Props) {
         <section className="screen">
           <div className="flex items-center justify-between gap-2">
             <h1>{screen}</h1>
-            <button
-              className="save-entry"
-              onClick={() => setStart({ kind: inventory ? "product" : "customer" })}
-            >
-              {inventory ? "Add product" : "Add customer"}
-            </button>
+            {(!inventory || owner) && (
+              <button
+                className="save-entry"
+                onClick={() => setStart({ kind: inventory ? "product" : "customer" })}
+              >
+                {inventory ? "Add product" : "Add customer"}
+              </button>
+            )}
           </div>
           {!inventory && owner && totals && (
             <dl className="balances">
@@ -275,14 +305,16 @@ export function ShopScreens({ data, screen, role, actor }: Props) {
             query={query}
             onChange={setQuery}
           />
-          <Filters
-            label={screen + " filters"}
-            active={filter}
-            onChange={setFilter}
-            options={
-              inventory ? ["All", "Low stock", "Out of stock"] : ["All", "Outstanding", "Settled"]
-            }
-          />
+          {(owner || inventory) && (
+            <Filters
+              label={screen + " filters"}
+              active={filter}
+              onChange={setFilter}
+              options={
+                inventory ? ["All", "Low stock", "Out of stock"] : ["All", "Outstanding", "Settled"]
+              }
+            />
+          )}
           {empty ? (
             <p className="panel py-8 text-center">
               {inventory ? "No products yet" : "No customers yet"}
@@ -316,18 +348,22 @@ export function ShopScreens({ data, screen, role, actor }: Props) {
                         Low stock alert{" "}
                         {p.threshold === null ? "off" : "at " + p.threshold + " " + p.unit}
                       </p>
-                      <button
-                        className="text-action mr-3"
-                        onClick={() => setStart({ kind: "adjustment", product: p.id })}
-                      >
-                        Adjust stock
-                      </button>
-                      <button
-                        className="text-action mr-3"
-                        onClick={() => setStart({ kind: "edit_product", product: p.id })}
-                      >
-                        Edit product
-                      </button>
+                      {owner && (
+                        <>
+                          <button
+                            className="text-action mr-3"
+                            onClick={() => setStart({ kind: "adjustment", product: p.id })}
+                          >
+                            Adjust stock
+                          </button>
+                          <button
+                            className="text-action mr-3"
+                            onClick={() => setStart({ kind: "edit_product", product: p.id })}
+                          >
+                            Edit product
+                          </button>
+                        </>
+                      )}
                       {!owner && <p className="text-sm">Showing your own movements only.</p>}
                       <Timeline shop={data.shop} product={p.id} key={first} />
                     </details>
@@ -339,9 +375,12 @@ export function ShopScreens({ data, screen, role, actor }: Props) {
                           <strong>{c.name}</strong>
                           <small>{c.phone || c.id.slice(0, 8)}</small>
                         </span>
-                        <strong className="max-w-[45%] wrap-anywhere">{rupees(c.balance)}</strong>
+                        {c.balance !== null && (
+                          <strong className="max-w-[45%] wrap-anywhere">{rupees(c.balance)}</strong>
+                        )}
                         <ChevronRight className="arrow" />
                       </summary>
+                      {!owner && <AccountBalance key={first} shop={data.shop} customer={c.id} />}
                       {c.balance !== "0" && (
                         <button
                           className="text-action mr-3"
@@ -350,7 +389,7 @@ export function ShopScreens({ data, screen, role, actor }: Props) {
                           Record repayment
                         </button>
                       )}
-                      {!c.hasOpening && (
+                      {owner && !c.hasOpening && (
                         <button
                           className="text-action mr-3"
                           onClick={() => setStart({ kind: "opening_debt", customer: c.id })}

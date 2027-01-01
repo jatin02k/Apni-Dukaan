@@ -3,9 +3,13 @@ import { history, post } from "./actions";
 import { activityQuery, command, submission, type Entry } from "./domain";
 import { inverseRows, reversible } from "./review";
 
-const { session, commit } = vi.hoisted(() => ({ session: vi.fn(), commit: vi.fn() }));
+const { session, commit, salePrices } = vi.hoisted(() => ({
+  session: vi.fn(),
+  commit: vi.fn(),
+  salePrices: vi.fn(),
+}));
 vi.mock("@/lib/server/supabase", () => ({ currentShop: session }));
-vi.mock("@/lib/server/posting", () => ({ commit }));
+vi.mock("@/lib/server/posting", () => ({ commit, salePrices }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 const shop = crypto.randomUUID(),
   actor = crypto.randomUUID(),
@@ -21,6 +25,22 @@ beforeEach(() => {
 it("blocks forged owner submissions and cross-account history before database access", async () => {
   for (const body of [
     reversal,
+    { kind: "product", name: "Tea", unit: "pack", count: "1" },
+    { kind: "edit_product", product: original, name: "Tea", revision: 0, price: "10" },
+    { kind: "purchase", lines: [{ product: original, quantity: "1", price: "100" }], total: "100" },
+    { kind: "expense", description: "Transport", total: "100" },
+    { kind: "adjustment", product: original, count: "0", expected: "1", reason: "Lost" },
+    { kind: "opening_debt", customer: original, opening: "10", reason: "Existing" },
+    { kind: "customer", name: "Ravi", opening: "10", reason: "Existing" },
+    {
+      kind: "sale",
+      lines: [
+        { product: original, quantity: "1", price: "1", listedPrice: "100", overrideReason: "Discount" },
+      ],
+      total: "1",
+      received: "1",
+      settlement: "paid",
+    },
     { kind: "invite", email: "staff@example.invalid", name: "Name" },
     { kind: "cancel_invite", invite: original },
     { kind: "revoke_employee", invite: original },
@@ -31,7 +51,7 @@ it("blocks forged owner submissions and cross-account history before database ac
   expect(commit).not.toHaveBeenCalled();
 });
 it("passes verified employee identity for ordinary manual posts and rejects role injection", async () => {
-  const body = { kind: "expense", description: "Cart", total: "30" };
+  const body = { kind: "customer", name: "Mira" };
   commit.mockResolvedValue(original);
   expect((await post({ ...base, body, role: "owner" })).status).toBe("invalid");
   expect(await post({ ...base, body })).toEqual({ status: "saved", receipt: original });
@@ -75,4 +95,39 @@ it("previews exact inverse sales, stock, receipts and credit effects once", () =
   );
   expect(reversible({ ...sale, reversedBy: shop })).toBe(false);
   expect(reversible({ ...sale, kind: "reversal" })).toBe(false);
+});
+
+it("checks both price fields against the shop for manual and voice posts", async () => {
+  const body = {
+    kind: "sale",
+    settlement: "paid",
+    total: "1",
+    received: "1",
+    lines: [{ product: original, quantity: "1", price: "1", listedPrice: "1" }],
+  };
+  salePrices.mockResolvedValue({ prices: { [original]: "100" } });
+  for (const source of ["manual", "voice"]) {
+    expect((await post({ ...base, source, body })).status).toBe("invalid");
+    expect(
+      (await post({ ...base, source, body: { kind: "expense", total: "100", description: "Van" } }))
+        .status,
+    ).toBe("invalid");
+  }
+  expect((await post({ ...base, shop: crypto.randomUUID(), body })).status).toBe("invalid");
+  expect(salePrices).toHaveBeenCalledTimes(2);
+  expect(commit).not.toHaveBeenCalled();
+  salePrices.mockResolvedValue({ prices: { [original]: "1" } });
+  commit.mockResolvedValue(original);
+  expect((await post({ ...base, body })).status).toBe("saved");
+  salePrices.mockResolvedValue({ retry: true });
+  expect((await post({ ...base, body })).status).toBe("saved");
+});
+it("requires an explicit override reason and preserves reviewed list price", () => {
+  const body = { kind: "sale", settlement: "paid", total: "1", received: "1" };
+  const line = { product: original, quantity: "1", price: "1", listedPrice: "100" };
+  for (const overrideReason of ["  ", undefined])
+    expect(command.safeParse({ ...body, lines: [{ ...line, overrideReason }] }).success).toBe(false);
+  expect(command.parse({ ...body, lines: [{ ...line, overrideReason: "Wholesale" }] })).toMatchObject({
+    lines: [line],
+  });
 });

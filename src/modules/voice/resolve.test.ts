@@ -49,6 +49,7 @@ it("requires product, price and customer selection for an ambiguous udhar sale",
   draft.lines[0].product = shop.products[0].id;
   expect(() => review(draft, shop)).toThrow(/rupees/);
   draft.lines[0].price = "13";
+  draft.lines[0].overrideReason = "Owner discount";
   expect(() => review(draft, shop)).toThrow(/customer/);
   draft.fields.customer = shop.customers[1].id;
   expect(review(draft, shop).body).toMatchObject({
@@ -65,6 +66,7 @@ it("resolves exact names and applies manual checks to a partial sale and changed
     shop,
   );
   expect(questions).toEqual([]);
+  draft.lines[0].overrideReason = "Owner discount";
   expect(review(draft, shop).body).toMatchObject({
     customer: shop.customers[2].id,
     total: "3075",
@@ -83,6 +85,7 @@ it("does not infer terms from amount, catalogue price, conflicting units or a mi
   expect(draft.fields).toMatchObject({ settlement: "", customer: "" });
   expect(draft.lines[0]).toMatchObject({ product: "", price: "", quantity: "" });
   const conflict = resolve({ ...sale, received: "100", lines: [rice] }, shop);
+  conflict.draft.lines[0].overrideReason = "Owner discount";
   expect(() => review(conflict.draft, shop)).toThrow(/paid/);
 });
 

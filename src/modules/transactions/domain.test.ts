@@ -55,7 +55,7 @@ it("checks total stock across repeated lines", () => {
 it("requires explicit paid, partial or full udhar settlement", () => {
   const draft = {
     ...newDraft({ kind: "sale" }),
-    lines: [{ product: id, price: "150", quantity: "0.5" }],
+    lines: [{ product: id, price: "150", overrideReason: "Wholesale", quantity: "0.5" }],
   };
   expect(() => review(draft, shop)).toThrow(/paid/);
   expect(review({ ...draft, fields: { settlement: "paid" } }, shop).body).toMatchObject({

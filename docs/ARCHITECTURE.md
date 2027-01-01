@@ -1,4 +1,4 @@
-# Kirana Agent architecture
+# Apni Dukaan architecture
 
 This is the target design for the [MVP journeys](PRODUCT.md). [Implementation](IMPLEMENTATION.md) describes when each capability is introduced. The [decision register](PRODUCT.md#assumptions-and-decision-register) owns provisional product rules.
 
@@ -35,9 +35,21 @@ Resolve the role through the RLS-filtered membership join on every server reques
 
 Owners manage email invitations through the manual command. The server obtains the confirmed email and actor from Supabase Auth `getUser()`. Only the restricted server login can call the private invitation functions. Membership acceptance locks the matching invitation and serializes against onboarding for that actor. A retry of an accepted invitation returns its shop. Cancellation, expiry, another account, another active shop or revocation prevent reuse. A fresh invite can reactivate the original membership. The application never receives an Auth administration key.
 
-Employees see their own receipts, lines and ledger rows. Owner-only RLS policies protect the roster and other actors’ activity. The invoker snapshot returns null totals to employees. It uses `private.current_balances()`, a fixed-path, RLS-constrained function resolving the caller from verified request claims, for stock and customer balances. Those operational balances are visible to both roles. Owners see all events and financial summaries. Search and filters run in `shop_history` before pagination. `shop_activity` retains its older signature.
+Employees see their own receipts, lines and ledger rows. Owner-only RLS policies protect the roster and other actors’ activity. The invoker snapshot returns null totals to employees. It uses `private.current_balances()`, a fixed-path, RLS-constrained function resolving the caller from verified request claims, for stock and customer balances. Owners receive all balances. Phase 5B limits employee snapshots to product stock and a directory of customer names, masked phone suffixes and IDs. Customer table reads are owner-only. The selected customer balance is fetched through the membership-scoped `customer_balance` RPC. A missing or failed balance stays unknown and blocks review. Individual lookups are authorized for operations and can still be repeated. Owners see all events and financial summaries. Search and filters run in `shop_history` before pagination. `shop_activity` retains its older signature.
 
 The writer checks active membership under a shared actor lock. Revocation takes the exclusive lock so earlier writes finish first. All postings use read committed isolation. Owner-only actions are checked in the Server Action and inside the shared command before any new effects. The issuer of an access change and the affected account are separate identities. Product changes check a revision under lock. Old stock events use the original pre-edit product label. New events preserve display labels and product changes in event details.
+
+### Phase 5B posting restrictions
+
+The employee allowlist admits sales at the current listed price, repayments and customer creation without opening debt. Reject embedded opening balances as well as separate opening commands. Keep purchasing, expenses, opening stock, count corrections, catalogue changes, team management and reversals owner-only. Filter manual shortcuts and voice drafts, validate the complete command in the Server Action and recheck in PostgreSQL. Employee voice access covers only sales and repayments.
+
+Sale lines include the reviewed list price. A differing charge requires an owner and a nonblank per-line reason. The server checks the restricted `private.sale_prices` result, using the verified actor and shop. A prior submission key proceeds to the authoritative fingerprint comparison. The posting command checks each price against the locked product even for repeated lines. This prevents stale and forged prices without breaking same-key retries. The immutable receipt records the list price, charged price and reason. Legacy list prices remain unknown. No migration rewrites posted rows.
+
+### Future Phase 6 contracts
+
+Keep bag weight separate from whole-pack quantity. Loose stock has a separate product ID. Extend sales and repayments with a single cash or UPI method for positive receipts. Retain unknown methods on historical data. UPI should preferably reach the owner directly. Owner checks against an independent bank or UPI record are append-only events linked to a reported receipt. Never increase collections twice.
+
+Use net posting-day sales and collections with linked reversals. Display new debt separately from outstanding debt. Compare daily handover with cash sales receipts plus cash repayments minus documented payouts from those funds. Normally purchases and expenses use separate funds and have no effect on expected handover. Record physical observations without ledger effects, including equal counts. Treat staff reports as unverified. Only the owner can post a separate correction. These contracts are deferred until Phase 5 sign-off.
 
 ## Logical data model
 
@@ -84,7 +96,7 @@ erDiagram
 | `purchases` | Event ID, total paise, optional supplier text, bill reference and transcribed bill date. |
 | `purchase_items` | Purchase ID, line number, product ID, quantity, unit, product label, purchase unit price and line amount in paise. Unique line number per purchase. |
 | `sales` | Event ID, total paise, received paise and optional customer ID. A positive unpaid amount requires a customer. |
-| `sale_items` | Sale ID, line number, product ID, quantity, unit, product label, selling unit price and line amount in paise. Unique line number per sale. |
+| `sale_items` | Sale ID, line number, product ID, quantity, unit, product label, selling unit price, listed price when known, override reason when applicable and line amount in paise. Unique line number per sale. |
 | `expenses` | Event ID, description and positive amount in paise. |
 | `repayments` | Event ID, customer ID and positive amount in paise. |
 | `inventory_movements` | Event ID, product ID, nonzero signed quantity delta and movement kind. One net movement per event and product. |

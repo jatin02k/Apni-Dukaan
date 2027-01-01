@@ -28,6 +28,8 @@ export type Draft = {
   lines: {
     product: string;
     price: string;
+    overrideReason?: string;
+    listedPrice?: string;
     quantity: string;
     candidates?: string[];
     spokenUnit?: string | null;
@@ -141,6 +143,22 @@ export function review(draft: Draft, shop: Snapshot): Review {
             rupees(item.price),
           rupees(String(amount(item))),
         ]);
+        if (kind === "sale") {
+          if (!p.price) throw new Error("Ask the owner to set a selling price first.");
+          if (line.listedPrice && line.listedPrice !== p.price)
+            throw new Error("Price changed. Select the product again.");
+          if (p.price !== item.price) {
+            if (!shop.totals) throw new Error("Use the listed price.");
+            if (!line.overrideReason?.trim())
+              throw new Error("Give a reason for changing the selling price.");
+            rows.push(["Listed price", rupees(p.price)], ["Reason", line.overrideReason]);
+          }
+          return {
+            ...item,
+            listedPrice: p.price,
+            ...(p.price !== item.price ? { overrideReason: line.overrideReason } : {}),
+          };
+        }
         return item;
       } catch (error) {
         throw new Error("Item " + (index + 1) + " — " + (error as Error).message);
@@ -173,6 +191,7 @@ export function review(draft: Draft, shop: Snapshot): Review {
       rows.push(["Received", rupees(received)], ["New udhar", rupees(String(unpaid))]);
       if (settlement !== "paid") {
         if (!customer) throw new Error("Select a customer for udhar.");
+        if (customer.balance === null) throw new Error("Check the customer balance first.");
         rows.push(
           ["Customer", customerLabel(customer)],
           ["New balance", rupees(String(BigInt(customer.balance) + unpaid))],
@@ -194,6 +213,7 @@ export function review(draft: Draft, shop: Snapshot): Review {
       rows.push(["Expense", f.description]);
     } else {
       if (!customer) throw new Error("Select a customer.");
+      if (customer.balance === null) throw new Error("Check the customer balance first.");
       input = { kind, total, customer: customer.id, expected: customer.balance };
       rows.push(
         ["Customer", customerLabel(customer)],
@@ -224,7 +244,8 @@ export function review(draft: Draft, shop: Snapshot): Review {
     input = { kind, original: draft.original.id, reason: f.reason };
     rows.push(...inverseRows(draft.original), ["Reason", f.reason]);
   } else if (kind === "opening_debt") {
-    if (!customer || customer.hasOpening) throw new Error("Check this customer’s opening udhar.");
+    if (!customer || customer.balance === null || customer.hasOpening)
+      throw new Error("Check this customer’s opening udhar.");
     const opening = paise(f.opening ?? "");
     input = { kind, customer: customer.id, opening, reason: f.reason };
     rows.push(

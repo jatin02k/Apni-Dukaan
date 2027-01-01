@@ -45,7 +45,7 @@ beforeEach(() => {
   session.mockResolvedValue({
     status: "ready",
     actor: crypto.randomUUID(),
-    shop: { id: shop, name: "Never sent" },
+    shop: { id: shop, name: "Never sent", role: "owner" },
   });
 });
 afterEach(() => {
@@ -56,6 +56,17 @@ afterEach(() => {
 });
 
 describe("authenticated voice extraction", () => {
+  it("withholds owner-only proposals from employees", async () => {
+    session.mockResolvedValue({
+      status: "ready",
+      actor: crypto.randomUUID(),
+      shop: { id: shop, role: "employee" },
+    });
+    model({ proposal: { kind: "expense", description: "Delivery", amount: "70" } });
+    expect((await send()).status).toBe(403);
+    model({ proposal: { kind: "repayment", customer: "Ravi", amount: "70" } });
+    expect((await send()).status).toBe(200);
+  });
   it("sends only the reviewed text through the structured Gemini request", async () => {
     const output = { proposal: { kind: "repayment", customer: "रवि", amount: "40" } };
     model(output);

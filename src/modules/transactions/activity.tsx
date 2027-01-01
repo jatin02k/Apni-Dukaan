@@ -77,7 +77,7 @@ export function ActivityRow({
   if (e.phone) rows.push(["Phone", e.phone]);
   if (e.reference) rows.push(["Bill reference", e.reference]);
   if (e.reason) rows.push(["Reason", e.reason]);
-  e.lines.forEach((line, i) =>
+  e.lines.forEach((line, i) => {
     rows.push([
       (e.original ? "Original " : "") +
         (i + 1) +
@@ -88,8 +88,13 @@ export function ActivityRow({
         " × " +
         rupees(line.price),
       rupees(line.amount),
-    ]),
-  );
+    ]);
+    if (line.overrideReason && line.listedPrice)
+      rows.push(
+        ["Listed price · item " + (i + 1), rupees(line.listedPrice)],
+        ["Reason for price override", line.overrideReason],
+      );
+  });
   if (qty) rows.push(["Stock change", qty]);
   if (e.total) rows.push(["Amount", rupees(e.total)]);
   if (e.received) rows.push(["Received", rupees(e.received)]);

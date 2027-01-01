@@ -1,12 +1,12 @@
 "use client";
 
 import { Dialog } from "@base-ui/react/dialog";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { X } from "lucide-react";
 import { Details } from "@/modules/shop/ui";
 import type { VoiceDraft } from "../voice/resolve";
-import { post } from "./actions";
-import { amount, rupees, stockLabel, type Kind, type Snapshot } from "./domain";
+import { customerBalance, post } from "./actions";
+import { amount, rupees, stockLabel, paise, type Product, type Kind, type Snapshot } from "./domain";
 import {
   customerLabel,
   emptyLine,
@@ -54,12 +54,27 @@ function options<T extends { id: string }>(
   );
 }
 
+function listed(p?: Product) {
+  if (!p?.price) return "";
+  const digits = p.price.padStart(3, "0");
+  return digits.slice(0, -2) + "." + digits.slice(-2);
+}
+function differs(input: string, p?: Product) {
+  try {
+    return !!p?.price && paise(input) !== p.price;
+  } catch {
+    return false;
+  }
+}
+
 function OrderLines({
   draft,
+  manual,
   shop,
   change,
 }: {
   draft: Draft;
+  manual: boolean;
   shop: Snapshot;
   change: (value: Draft) => void;
 }) {
@@ -71,6 +86,17 @@ function OrderLines({
         const product = shop.products.find((p) => p.id === line.product);
         function update(fields: Partial<typeof line>) {
           change({ ...draft, lines: lines.map((v, index) => (index === i ? { ...v, ...fields } : v)) });
+        }
+        function pick(p?: Product) {
+          const keep =
+            !line.product && line.candidates && (!line.spokenUnit || line.spokenUnit === p?.unit);
+          update({
+            product: p?.id ?? "",
+            listedPrice: p?.price ?? undefined,
+            overrideReason: "",
+            price: sale && manual ? listed(p) : keep ? line.price : "",
+            quantity: keep ? line.quantity : "",
+          });
         }
         let subtotal;
         try {
@@ -86,13 +112,7 @@ function OrderLines({
               <select
                 required
                 value={line.product}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  const unit = shop.products.find((p) => p.id === id)?.unit;
-                  const keep =
-                    !line.product && line.candidates && (!line.spokenUnit || line.spokenUnit === unit);
-                  update(keep ? { product: id } : { product: id, price: "", quantity: "" });
-                }}
+                onChange={(e) => pick(shop.products.find((p) => p.id === e.target.value))}
               >
                 <option value="">Choose product</option>
                 {options(
@@ -126,19 +146,22 @@ function OrderLines({
                   inputMode="decimal"
                   pattern="[0-9]+([.][0-9]{1,2})?"
                   title="Rupees with up to two decimal places"
+                  readOnly={sale && !shop.totals}
                   value={line.price}
                   maxLength={20}
                   onChange={(e) => update({ price: e.target.value })}
                 />
               </label>
             </div>
-            {sale && product?.price && (
+            {sale && product && !product.price && (
+              <p className="hint">The owner must set a selling price first.</p>
+            )}
+            {sale && product?.price && (!manual || differs(line.price, product)) && (
               <button
                 className="text-action"
                 type="button"
                 onClick={() => {
-                  const value = product.price!.padStart(3, "0");
-                  update({ price: value.slice(0, -2) + "." + value.slice(-2) });
+                  update({ price: listed(product), listedPrice: product.price!, overrideReason: "" });
                 }}
               >
                 Use selling price {rupees(product.price)}
@@ -156,6 +179,17 @@ function OrderLines({
                 </button>
               )}
             </div>
+            {sale && shop.totals && differs(line.price, product) && (
+              <label>
+                Reason for one-off price
+                <input
+                  required
+                  maxLength={240}
+                  value={line.overrideReason ?? ""}
+                  onChange={(e) => update({ overrideReason: e.target.value })}
+                />
+              </label>
+            )}
           </fieldset>
         );
       })}
@@ -174,11 +208,13 @@ function OrderLines({
 
 function Fields({
   draft,
+  manual,
   shop,
   change,
   add,
 }: {
   draft: Draft;
+  manual: boolean;
   shop: Snapshot;
   change: (value: Draft) => void;
   add: (kind: "customer" | "product") => void;
@@ -236,7 +272,8 @@ function Fields({
       {kind === "opening_debt" && customer && (
         <>
           <p className="hint">
-            {customerLabel(customer)} · Outstanding {rupees(customer.balance)}
+            {customerLabel(customer)} · Outstanding{" "}
+            {customer.balance === null ? "—" : rupees(customer.balance)}
           </p>
           {field("opening", "Opening udhar ₹", true)}
           {field("reason", "Reason for opening udhar")}
@@ -267,7 +304,7 @@ function Fields({
         <>
           {field("name", "Customer name")}
           {field("phone", "Phone", false, true)}
-          {field("opening", "Opening udhar ₹", true, true)}
+          {shop.totals && field("opening", "Opening udhar ₹", true, true)}
           {f.opening && field("reason", "Reason for opening udhar")}
         </>
       )}
@@ -282,10 +319,12 @@ function Fields({
       )}
       {(kind === "purchase" || kind === "sale") && (
         <>
-          <OrderLines draft={draft} shop={shop} change={change} />
-          <button type="button" className="text-action" onClick={() => add("product")}>
-            + Add product
-          </button>
+          <OrderLines manual={manual} draft={draft} shop={shop} change={change} />
+          {shop.totals && (
+            <button type="button" className="text-action" onClick={() => add("product")}>
+              + Add product
+            </button>
+          )}
           {kind === "purchase" ? (
             <>
               {field("supplier", "Supplier", false, true)}
@@ -318,7 +357,11 @@ function Fields({
               {options(shop.customers, draft.customerCandidates, customerLabel)}
             </select>
           </label>
-          {customer && <p className="hint">Outstanding {rupees(customer.balance)}</p>}
+          {customer && (
+            <p className="hint">
+              Outstanding {customer.balance === null ? "—" : rupees(customer.balance)}
+            </p>
+          )}
           {kind === "sale" && (
             <button type="button" className="text-action" onClick={() => add("customer")}>
               + Add customer
@@ -348,6 +391,32 @@ export function Editor({
   restart?: () => void;
 }) {
   const [draft, setDraft] = useState(() => voice?.draft ?? newDraft(start, shop));
+  const [selected, setSelected] = useState<{ id: string; balance: string | null }>();
+  const customerId = draft.fields.customer;
+  const account = shop.customers.find((c) => c.id === customerId);
+  const needsBalance = account?.balance === null;
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (!needsBalance) return;
+    let current = true;
+    customerBalance(shop.shop, customerId)
+      .catch(() => null)
+      .then((balance) => {
+        if (current) setSelected({ id: customerId, balance });
+      });
+    return () => {
+      current = false;
+    };
+  }, [shop.shop, customerId, needsBalance, retry]);
+  const context =
+    needsBalance && selected?.id === customerId
+      ? {
+          ...shop,
+          customers: shop.customers.map((c) =>
+            c.id === customerId ? { ...c, balance: selected.balance } : c,
+          ),
+        }
+      : shop;
   const [parent, setParent] = useState<Draft>();
   const [intent, setIntent] = useState<Review & { key: string }>();
   const [error, setError] = useState("");
@@ -413,6 +482,7 @@ export function Editor({
       } else {
         setUnknown(false);
         edit();
+        setRetry((r) => r + 1);
         setError(result.message);
         setDuplicate(!!result.duplicate);
       }
@@ -472,8 +542,9 @@ export function Editor({
               id="entry"
               onSubmit={(e) => {
                 e.preventDefault();
+                if (lock.current) return;
                 try {
-                  const checked = review(draft, shop);
+                  const checked = review(draft, context);
                   if (duplicate && checked.body.kind === "purchase") {
                     checked.body.allowDuplicate = true;
                     checked.rows.push(["Matching bill", "Save as separate purchase"]);
@@ -494,21 +565,29 @@ export function Editor({
                   {employee?.name} ({employee?.email})? History will be preserved.
                 </p>
               )}
-              <Fields
-                draft={draft}
-                shop={shop}
-                change={(value) => {
-                  setDraft(value);
-                  setNotice("");
-                  setError("");
-                  setDuplicate(false);
-                }}
-                add={(kind) => {
-                  setParent(draft);
-                  setDraft(newDraft({ kind }));
-                  edit();
-                }}
-              />
+              {needsBalance && selected?.id === customerId && selected.balance === null && (
+                <button type="button" className="text-action" onClick={() => setRetry((r) => r + 1)}>
+                  Retry balance lookup
+                </button>
+              )}
+              <fieldset className="min-w-0" disabled={pending}>
+                <Fields
+                  manual={!voice || !!parent}
+                  draft={draft}
+                  shop={context}
+                  change={(value) => {
+                    setDraft(value);
+                    setNotice("");
+                    setError("");
+                    setDuplicate(false);
+                  }}
+                  add={(kind) => {
+                    setParent(draft);
+                    setDraft(newDraft({ kind }));
+                    edit();
+                  }}
+                />
+              </fieldset>
             </form>
           )}
           {error && (

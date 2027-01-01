@@ -167,12 +167,16 @@ export function Recorder({ shop, edit }: { shop: Snapshot; edit: (entry: Entry) 
       });
       if (signal.aborted) return;
       if (response.status === 429) return retry("Too many requests. Try again in a minute.");
+      if (response.status === 403 && !shop.totals)
+        return retry("Check shop access. Employees can record sales and repayments only.");
       if (response.status === 401 || response.status === 403)
         return retry("Check your sign-in and reopen your shop.");
       if (!response.ok) throw new Error();
       const { proposal } = extraction.parse(await response.json());
       if (signal.aborted) return;
       if (proposal.kind === "unrecognized") return retry(issues[proposal.reason]);
+      if (!shop.totals && (proposal.kind === "purchase" || proposal.kind === "expense"))
+        return retry("Only the owner can record purchases and expenses.");
       edit({ kind: proposal.kind, voice: resolve(proposal, shop) });
     } catch {
       if (!signal.aborted)
@@ -201,7 +205,10 @@ export function Recorder({ shop, edit }: { shop: Snapshot; edit: (entry: Entry) 
       {stage.name === "idle" && (
         <>
           <Dialog.Description className="text-sm">
-            Speak one sale, purchase, expense or repayment. You’ll review it before saving.
+            {shop.totals
+              ? "Speak one sale, purchase, expense or repayment."
+              : "Speak one sale or repayment."}{" "}
+            You’ll review it before saving.
           </Dialog.Description>
           {canListen ? (
             <fieldset className="my-4">
@@ -332,15 +339,17 @@ export function Recorder({ shop, edit }: { shop: Snapshot; edit: (entry: Entry) 
         <>
           <p className="mt-4 border-t pt-3 text-sm text-muted-foreground">Enter manually</p>
           <div className="grid grid-cols-2 gap-x-3">
-            {(["sale", "purchase", "expense", "repayment"] as const).map((kind) => (
-              <button
-                key={kind}
-                className="text-action text-left capitalize"
-                onClick={() => edit({ kind })}
-              >
-                {kind}
-              </button>
-            ))}
+            {(["sale", "purchase", "expense", "repayment"] as const)
+              .filter((kind) => shop.totals || kind === "sale" || kind === "repayment")
+              .map((kind) => (
+                <button
+                  key={kind}
+                  className="text-action text-left capitalize"
+                  onClick={() => edit({ kind })}
+                >
+                  {kind}
+                </button>
+              ))}
           </div>
         </>
       )}

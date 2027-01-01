@@ -42,7 +42,7 @@ test("manual posting reconciles stock, sales, credit and expenses", async ({ pag
   await button("New sale").click();
   await dialog.getByRole("combobox", { name: "Product" }).selectOption({ index: 1 });
   await field("Quantity").fill("8");
-  await button("Use selling price ₹15").click();
+  await expect(field("Sell price")).toHaveValue("15.00");
   await field("Payment").selectOption("partial");
   await field("Amount received").fill("25");
   await dialog.getByRole("combobox", { name: "Customer" }).selectOption({ index: 1 });

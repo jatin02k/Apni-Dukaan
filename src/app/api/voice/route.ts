@@ -56,6 +56,8 @@ export async function POST(request: Request) {
     try {
       signal.throwIfAborted();
       const result = await interpret(input, signal);
+      if (session.shop.role !== "owner" && ["purchase", "expense"].includes(result.proposal.kind))
+        return fail(403);
       return Response.json(result, { headers });
     } catch {
       // SDK errors can contain the original request or raw model response.

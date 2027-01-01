@@ -129,7 +129,7 @@ begin
   begin
     perform private.post_transaction(actor,shop,gen_random_uuid(),jsonb_build_object(
       'kind','sale','received','0','settlement','credit','expected','0','total','8',
-      'customer',current_setting('test.customer'),'lines',jsonb_build_array(line)));
+      'customer',current_setting('test.customer'),'lines',jsonb_build_array(line || '{"listedPrice":"1500","overrideReason":"Test price"}'::jsonb)));
     raise exception 'Missing test failure';
   exception when raise_exception then if sqlerrm<>'Forced ledger failure' then raise; end if; end;
   perform private.post_transaction(actor,shop,gen_random_uuid(),purchase);
@@ -169,7 +169,7 @@ begin
   customer := private.post_transaction(actor,shop,gen_random_uuid(),
     '{"kind":"customer","name":"Kavita","opening":"200","reason":"Prior balance"}');
   product := private.post_transaction(actor,shop,gen_random_uuid(),
-    '{"kind":"product","name":"Tea 100 g","count":"1","unit":"pack"}');
+    '{"kind":"product","name":"Tea 100 g","price":"3000","count":"1","unit":"pack"}');
   sale := jsonb_build_object('kind','sale','total','3000','received','0','settlement','credit',
     'expected','200','lines',jsonb_build_array(jsonb_build_object('product',product,'quantity','1','price','3000')));
   begin

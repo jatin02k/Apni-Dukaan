@@ -95,6 +95,9 @@ createServer(async (req, res) => {
       totals:{sales:"0",received:"0",credit:"0",repayments:"0",purchases:"0",expenses:"0"},
       products:[], customers:[], entries:[]});
   }
+  if (db && pathname === "/rest/v1/rpc/customer_balance") {
+    return finish(await rpc(account, sql => sql`select public.customer_balance(${body.selected}) as result`));
+  }
   if (db && pathname === "/rest/v1/rpc/shop_history") {
     return finish(await rpc(account, sql => sql`select public.shop_history(${body.page_offset},
       ${body.day_filter ?? null},${body.kind_filter ?? null},${body.product_filter ?? null},

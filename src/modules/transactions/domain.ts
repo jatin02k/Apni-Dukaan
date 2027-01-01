@@ -17,6 +17,12 @@ const note = z.string().trim().min(1, "Enter a reason or description.").max(240)
 const balance = z.string().regex(/^\d{1,30}$/);
 const id = z.uuid("Select a record.");
 const line = z.strictObject({ product: id, quantity, price: positive });
+const saleLine = line
+  .extend({ listedPrice: positive, overrideReason: note.optional() })
+  .refine(
+    (item) => (item.price !== item.listedPrice) === !!item.overrideReason,
+    "A different price requires an owner’s reason.",
+  );
 const order = { lines: z.array(line).min(1).max(100), total: positive };
 
 export function paise(input: string) {
@@ -107,7 +113,8 @@ export const command = z
     }),
     z.strictObject({
       kind: z.literal("sale"),
-      ...order,
+      total: positive,
+      lines: z.array(saleLine).min(1).max(100),
       settlement: z.enum(["paid", "credit", "partial"]),
       received: balance,
       customer: id.optional(),
@@ -156,21 +163,14 @@ export type Command = z.infer<typeof command>;
 export type Kind = Command["kind"];
 export const role = z.enum(["owner", "employee"]);
 export type Role = z.infer<typeof role>;
-export function canPost(access: Role, operation: Kind) {
+export function canPost(access: Role, body: Command) {
+  if (access === "owner") return true;
   return (
-    access === "owner" ||
-    (access === "employee" &&
-      [
-        "sale",
-        "purchase",
-        "expense",
-        "repayment",
-        "customer",
-        "adjustment",
-        "product",
-        "edit_product",
-        "opening_debt",
-      ].includes(operation))
+    access === "employee" &&
+    (body.kind === "repayment" ||
+      (body.kind === "customer" && !body.opening) ||
+      (body.kind === "sale" &&
+        body.lines.every((line) => line.price === line.listedPrice && !line.overrideReason)))
   );
 }
 export const invitation = z.strictObject({ shop: id, id });
@@ -224,7 +224,15 @@ const entry = z.object({
   unit: units.nullable(),
   reference: z.string().nullable(),
   lines: z.array(
-    z.object({ name: z.string(), unit: units, quantity: numeric, price: integer, amount: integer }),
+    z.object({
+      name: z.string(),
+      unit: units,
+      quantity: numeric,
+      price: integer,
+      amount: integer,
+      listedPrice: integer.nullish(),
+      overrideReason: z.string().nullish(),
+    }),
   ),
 });
 export const entries = z.array(entry);
@@ -269,7 +277,7 @@ export const snapshot = z.object({
       id,
       name: z.string(),
       phone: z.string().nullable(),
-      balance: integer,
+      balance: integer.nullable(),
       hasOpening: z.boolean().optional(),
     }),
   ),

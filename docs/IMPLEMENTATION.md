@@ -1,12 +1,12 @@
-# Kirana Agent implementation roadmap
+# Apni Dukaan implementation roadmap
 
 Use [Product](PRODUCT.md) for journey IDs and acceptance criteria, [Architecture](ARCHITECTURE.md) for data and command contracts, and [AGENTS.md](../AGENTS.md) for repository rules.
 
-## Phase 5 — Employee management and audit history
+## Phase 5 — Employee access, audit history and authorized pricing
 
-**Implemented and verified locally. Hosted approval pending.** This phase covers P01–P08, P10 and P11 with regression coverage for P09. Keep all daily operations usable without AI. Do not start Phase 6 until Phase 5 is verified and approved.
+**Verified locally. Hosted approval, application and smoke checks pending.** This phase covers P01–P08, P10 and P11 with regression coverage for P09. Keep all daily operations usable without AI. Do not start Phase 6 until Phase 5 is verified and approved.
 
-### Using the changes
+### Phase 5A — Individual access and audit
 
 1. Owners open **Home → Manage employees**. Enter a name and email, review and confirm. Copy the sign-in link and share it privately. The app sends no invitation email. Employees create an individual Supabase account or sign in with the invited address, verify it and select **Join shop** on onboarding. A user can have one active shop. No shared credentials or ownership transfers.
 2. Pending invitations expire in seven days. Cancel a pending or expired invite before replacing it. Revoke an active employee to block subsequent requests. Already rendered information may remain visible until the next request or refresh. Re-inviting requires a fresh acceptance. History retains prior names and identities.
@@ -14,30 +14,45 @@ Use [Product](PRODUCT.md) for journey IDs and acceptance criteria, [Architecture
 4. Owners can open a transaction in Activity, choose **Reverse transaction**, give a reason, review the exact inverse and confirm. The original and reversal show linked receipt IDs. Stock and debt cannot go negative. Resolve conflicting repayments or stock changes first. Product and customer records remain. Use **Inventory → Edit product** to change a label, selling price or alert. After an opening debt reversal use **Udhar → Add opening udhar** on the same customer.
 5. Entries use the [shared validation](../src/modules/transactions/domain.ts), [review](../src/modules/transactions/review.ts) and [server action](../src/modules/transactions/actions.ts). Each successful mutation records an append-only event. Onboarding and joining use their existing identity or invitation as the retry boundary. Manual and voice commands retain separate fixed sources and share one receipt contract.
 
+### Phase 5B — Employee restrictions and authorized pricing
+
+- Employee Home offers New sale and Repayment. Udhar permits creating a customer without opening debt. Inventory permits reading stock and personal movements. Hide owner-only shortcuts, including nested forms and the Voice menu. The Server Action and private SQL command independently restrict operations.
+- Owners set selling prices in Inventory. All sale lines require a configured price. Employees use that exact amount without waiting for approval. An owner may charge a different price for this sale with a nonblank reason on each changed line. Review and Activity show the original price and reason. Do not edit the catalogue as a side effect.
+- The customer directory for employees includes names and masked phone suffixes. Fetch individual outstanding balances on demand. Full customer rows, bulk debt, financial summaries and other actors' history remain owner-only. Repeated individual lookups remain possible.
+- The [permissions migration](../supabase/migrations/20261230110000_employee_permissions.sql) follows the [employee audit migration](../supabase/migrations/20261229133010_employee_audit.sql). It adds nullable historical price fields, restricts reads, validates every line under product locks and preserves older receipt retries. Never infer historical list prices.
+
 ### Setup and verification gate
 
-- The only new [migration](../supabase/migrations/20261229133010_employee_audit.sql) follows the six existing versions. The read-only Apni Dukaan history check ended at `20261228170035`. No remote changes were made. Review the complete pending file, including working-tree changes. Never replay past migrations or run the seed on a hosted project.
-- Keep Supabase email/password authentication and **Confirm email** enabled, anonymous sign-in disabled and the existing confirmation redirect allowlist configured. Retain the restricted `KIRANA_DATABASE_URL` and verified TLS described below. No new keys, mail provider, Storage bucket or package are needed.
-- After approval, check migration history and run `npx supabase db push --remote --dry-run --skip-vault` for the linked project. Stop on unexpected differences. Apply only the approved migration with the CLI before releasing the matching app. Verify the history, RLS, owner and employee access and PostgREST membership embedding. Exercise invitation acceptance with two independent verified test accounts in an approved test environment.
-- Local checks passed with `npm run typecheck`, `npm run lint`, `npm test` (44 tests), `npm run build`, `npm run test:db` and `npm run test:workflows` (51 Chromium cases). The [database runner](../supabase/tests/run.sh) uses a disposable PostgreSQL 18 cluster with a restricted installation role. It covers fresh installation, [upgrade](../supabase/tests/employee_upgrade.sql), [employee and audit invariants](../supabase/tests/employees.sql), concurrency, rollback and isolation. [Browser coverage](../tests/employees.spec.ts) uses real SQL with synthetic Auth and PostgREST responses. Docker integration was unavailable in WSL, so an exact Supabase Postgres 17 run and hosted smoke checks remain open.
-- Working decisions are owner-shared sign-in links, seven-day invitations, one active shop, employee catalogue and stock access, employee personal history and owner-only summaries. Review these with pilot owners before rollout.
+1. On 30 December 2026, Supabase CLI 3.8.0 `migration list --remote` showed six matching versions through `20261228170035` in Apni Dukaan production. Both `20261229133010` and `20261230110000` were absent from hosted history. A separate read-only catalogue check with the restricted login confirmed the voice function exists and the invitation table, revocation column, history RPC, price lookup and listed-price column are absent. The hosted dry run with `--skip-vault` listed exactly these two migrations, with no seeds or roles queued. A full schema comparison remains open. No remote migration was applied.
+2. Keep email/password and Confirm email enabled, anonymous sign-in disabled and confirmation redirects configured. Keep the existing restricted posting login and verified TLS. No new services or credentials are required.
+3. Obtain explicit approval for both migrations. Recheck history and schema for drift and run `npx supabase db push --remote --dry-run --skip-vault`. Stop on unexpected differences. Keep employee invitations and access unavailable until both migrations have succeeded and the matching application is running. Never release 5A's wider permissions alone. Do not apply seeds or replay prior migrations.
+4. Verify all eight versions, an empty dry run, RLS, private grants, PostgREST membership embedding and the customer lookup. Exercise onboarding, invitation, permitted and denied operations, history, retry and revocation with two separate verified accounts in an approved environment. Require hosted verification and owner sign-off before Phase 6.
+
+### Local evidence
+
+On 30 December 2026, type checking, lint, 47 Vitest tests, the production build, `npm run test:db` and `npm run test:workflows` passed. All 51 Chromium cases passed across phone, tablet and desktop sizes. Coverage includes expired invitations, staff menu restrictions, customer privacy, altered list and charged prices, unauthorized voice proposals, independent override reasons per line and replays after a price change.
+
+The original Phase 5A SQL suite passed against disposable PostgreSQL 18. The [runner](../supabase/tests/run.sh) also covers fresh setup, the [5A to 5B upgrade](../supabase/tests/permissions_upgrade.sql), [membership lifecycle](../supabase/tests/employees.sql), [forged submissions](../supabase/tests/permissions.sql), rollback, tenant isolation and concurrency. [Browser coverage](../tests/employees.spec.ts) uses real SQL with synthetic Auth and PostgREST. Exact hosted PostgreSQL and live Auth behavior remain unverified.
 
 ## Revised roadmap
 
 | Phase | Scope and gate |
 | --- | --- |
-| 1–4 | Existing mobile shell, Supabase access, manual posting and voice proposals. See the delivery notes below. |
-| 5 | Employee management and audit history. Require local verification, approved hosted changes and user sign-off before advancing. |
-| 6 | Reports and notifications. Pending Phase 5 approval. |
-| 7 | End-to-end testing and deployment. Include device checks and recovery rehearsal. |
-| 8 | Universal agent for voice and natural-language text using the reviewed command contract. |
-| 9 | AI accuracy testing and optimization on consented or synthetic inputs. |
+| 1–4 | Existing mobile shell, Supabase access, manual posting and voice proposals. |
+| 5A | Verify employee accounts, invitations, audit attribution, revocation and owner reversals. |
+| 5B | Restrict operations and prices at all three layers. Require verified Phase 5 and approval before advancing. |
+| 6A | P12. Whole bags and separate loose stock, frequent products and a ten-second ordinary sale target. |
+| 6B | P13. Cash or UPI per receipt, partial payments and udhar. Prefer UPI directly to the owner. |
+| 6C | P14. Owner dashboard, manual UPI matching, physical observations and daily cash handover. Deduct documented payouts only when funded by collections. Staff counts require independent review. |
+| 7 | End-to-end verification, device and recovery checks, pilot deployment. |
+| 8 | Universal voice and text agent using the same permissions and confirmed commands. |
+| 9 | Accuracy testing and optimization with consented or synthetic examples. |
 
-Image entry is deferred indefinitely. Keep the existing voice implementation fixed throughout Phases 5–7. The following previous milestones describe their original delivery and checks. Phase 5 supersedes their owner-only access model and outstanding reversal and catalogue work.
+Phase 6 is deferred. Preserve voice through Phase 7. Image entry is deferred indefinitely. Exclude GST accounting, advanced analytics, scanners, gateways and additional services. The historical delivery notes below describe earlier releases. Phase 5 supersedes their permissions and pricing assumptions.
 
 ## Previous milestone — Voice proposals (P09)
 
-**Implemented.** A shop member can dictate one sale, purchase, operating expense or repayment. Voice opens the microphone controls and manual shortcuts. The preview remains a static example.
+**Implemented.** Owners can dictate a sale, purchase, operating expense or repayment. Phase 5B limits employee proposals to sales and repayments. Voice opens the microphone controls and manual shortcuts. The preview remains a static example.
 
 ### Capture and confirmation
 

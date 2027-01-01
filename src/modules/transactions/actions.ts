@@ -1,11 +1,14 @@
 "use server";
 
+import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { currentShop } from "@/lib/server/supabase";
-import { commit } from "@/lib/server/posting";
+import { commit, salePrices } from "@/lib/server/posting";
 import { activityQuery, entries, submission, canPost } from "./domain";
 
 const problems: Record<string, string> = {
+  "Price changed": "Selling price changed. Select the product again and review the price.",
+  "Price missing": "Ask the owner to set a selling price first.",
   "Negative udhar": "Reversing this entry would make udhar negative. Check later repayments first.",
   "Cannot reverse entry": "This entry cannot be reversed. Check Activity for an existing reversal.",
   "Product changed": "Product details changed. Reopen the product to review the latest details.",
@@ -34,12 +37,24 @@ export async function post(input: unknown): Promise<Result> {
   if (session.status !== "ready" || session.shop?.id !== parsed.data.shop) {
     return { status: "invalid", message: "Shop unavailable. Check your sign-in." };
   }
-  if (!canPost(session.shop.role, parsed.data.body.kind))
+  if (!canPost(session.shop.role, parsed.data.body))
     return { status: "invalid", message: "Only the owner can do this." };
   if (parsed.data.body.kind === "invite" && parsed.data.body.email === session.email.toLowerCase())
     return { status: "invalid", message: "Use the employee’s own email address." };
   let receipt;
   try {
+    const { body } = parsed.data;
+    if (body.kind === "sale") {
+      const quote = await salePrices(session.actor, parsed.data);
+      if (!quote) return { status: "invalid", message: "Posting is not configured for this server." };
+      if (
+        "prices" in quote &&
+        body.lines.some((line) => quote.prices[line.product] !== line.listedPrice)
+      ) {
+        revalidatePath("/", "layout");
+        return { status: "invalid", message: problems["Price changed"] };
+      }
+    }
     receipt = await commit(session.actor, parsed.data);
   } catch (error) {
     // A transport failure could have happened after COMMIT. Never issue a new key.
@@ -78,4 +93,13 @@ export async function history(input: unknown) {
   });
   const result = entries.safeParse(data);
   return error || !result.success ? null : result.data;
+}
+
+export async function customerBalance(shop: string, customer: string) {
+  if (!z.uuid().safeParse(customer).success) return null;
+  const session = await currentShop();
+  if (session.status !== "ready" || session.shop?.id !== shop) return null;
+  const { data, error } = await session.client.rpc("customer_balance", { selected: customer });
+  const result = z.object({ shop: z.literal(shop), balance: z.string().regex(/^\d+$/) }).safeParse(data);
+  return !error && result.success ? result.data.balance : null;
 }

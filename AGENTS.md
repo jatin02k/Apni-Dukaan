@@ -16,13 +16,15 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 <!-- END:nextjs-agent-upgrade -->
 
-# Kirana Agent
+# Apni Dukaan
 
-Build an online shop management PWA for small Indian kirana stores. Every shop operation needs a manual path independent of AI and the microphone.
+Build a simple online, mobile-first shop management PWA for Indian wholesale and kirana shops. Help an absent owner compare stock, recorded sales and collections and see who recorded each entry. Preserve a manual path for every shop operation. Discrepancies warrant investigation. Software alone cannot detect unrecorded physical sales or establish theft.
 
 ## Delivery order
 
-Phase 5 covers employee access, audit history and owner reversals. Require verification and approval before Phase 6 reports and notifications. Phase 7 covers end-to-end testing and deployment. Preserve existing voice behavior throughout Phases 5–7. Phase 8 adds a universal voice and natural-language text agent. Phase 9 covers AI accuracy testing and optimization. Image entry is deferred indefinitely.
+- Phase 5A verifies individual accounts, access, audit history and owner reversals. Phase 5B restricts employees and enforces selling prices. Verify Phase 5 and obtain approval before starting Phase 6.
+- Phase 6A covers whole bags, separately stocked loose goods and a ten-second ordinary sale target. Phase 6B distinguishes recorded cash, reported UPI and udhar. Phase 6C adds physical observations, daily cash handover, owner UPI checks and the owner overview.
+- Phase 7 verifies end-to-end workflows and deployment. Preserve voice through Phases 5–7. Phase 8 adds the universal voice and text agent using the same authorization and commands. Phase 9 evaluates and improves accuracy. Defer images indefinitely.
 
 ## Before making changes
 
@@ -39,6 +41,8 @@ The documents describe a target system. Treat provisional defaults as assumption
 - Keep routes and components thin. Put business rules in domain modules and privileged access in server-only modules. Validate external input with Zod and enforce integrity again in PostgreSQL.
 - Authenticate and authorize every protected read and write. Derive shop access from verified identity and membership. Enforce tenant boundaries in database policies, foreign keys and private Storage. Never expose secrets or share cached shop data across users.
 - Check the active owner or employee membership for every request and database command. Reserve financial summaries, team management, full shop history and reversals for owners. Employees use individual verified accounts. Never accept identity, role or invitation email proof from client metadata.
+- Employees may sell at listed prices, add customers without opening debt and record repayments. Only owners manage products, prices, opening balances, purchases, expenses and stock corrections. Require the listed price and a reason for every owner-only price override. Apply these rules equally to voice and manual entry.
+- In Phase 6, prefer UPI directly to the owner. Manual comparison against the owner's bank or UPI app is sufficient. Compare daily cash handovers with cash from sales and repayments. Subtract documented cash outflows only when paid from those collections. An employee stock count is an observation and never changes inventory.
 - Audit each successful mutation in the same transaction. Preserve actor identity, entry source, timestamp, details and prior values. Revocation keeps historical references. Require a reason for every linked reversal.
 - Post each transaction through one atomic, idempotent database command. Include all ledger effects and the activity event. Never split a posting across independent API calls.
 - Use integer paise and exact quantities. Record stock changes as signed movements and customer debt as signed ledger entries. Correct posted history with linked reversals. Never rewrite balances or delete posted entries to fix mistakes.
@@ -49,7 +53,7 @@ The documents describe a target system. Treat provisional defaults as assumption
 
 - Use compact mobile layouts, a warm off-white canvas, deep forest green, muted sage and restrained typography. Keep Voice centered in the bottom navigation. Provide accessible labels and touch targets.
 - Avoid gradients, glass effects, excessive cards and generic AI dashboards.
-- Exclude offline storage and sync, translated UI, payment processing, hardware scanners and customer accounts. Avoid additional services without a demonstrated requirement.
+- Exclude offline storage and sync, translated UI, payment processing, barcode scanning, customer accounts, GST accounting, advanced analytics and payment gateways. Avoid additional services without a demonstrated requirement.
 
 ## Verification
 
