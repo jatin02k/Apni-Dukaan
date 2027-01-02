@@ -45,11 +45,21 @@ The employee allowlist admits sales at the current listed price, repayments and 
 
 Sale lines include the reviewed list price. A differing charge requires an owner and a nonblank per-line reason. The server checks the restricted `private.sale_prices` result, using the verified actor and shop. A prior submission key proceeds to the authoritative fingerprint comparison. The posting command checks each price against the locked product even for repeated lines. This prevents stale and forged prices without breaking same-key retries. The immutable receipt records the list price, charged price and reason. Legacy list prices remain unknown. No migration rewrites posted rows.
 
-### Future Phase 6 contracts
+### Phase 6A inventory and counter
 
-Keep bag weight separate from whole-pack quantity. Loose stock has a separate product ID. Extend sales and repayments with a single cash or UPI method for positive receipts. Retain unknown methods on historical data. UPI should preferably reach the owner directly. Owner checks against an independent bank or UPI record are append-only events linked to a reported receipt. Never increase collections twice.
+Keep the existing four selling units. A bag uses `pack`. Its optional canonical size, such as `30 kg` or `12 pcs`, is stored in `pack_size` and appended to the product name in the posting command. This reuses the shop's unique name index, product search and receipt label snapshots. Keep historical labels intact. Once any movement exists, including a reversed movement, preserve size so a later reversal cannot return a different package. A loose product has a separate ID. No conversion between ledgers occurs.
 
-Use net posting-day sales and collections with linked reversals. Display new debt separately from outstanding debt. Compare daily handover with cash sales receipts plus cash repayments minus documented payouts from those funds. Normally purchases and expenses use separate funds and have no effect on expected handover. Record physical observations without ledger effects, including equal counts. Treat staff reports as unverified. Only the owner can post a separate correction. These contracts are deferred until Phase 5 sign-off.
+Restrict authenticated product reads to named operational columns. Only the RLS-constrained writer can return the purchase default through `private.counter_products()` after checking active owner membership. The employee snapshot returns null cost and the server rejects a non-null employee cost. Owner-created catalogue events retain previous and new costs. The purchase form suggests the default for manual entry. Actual purchase lines remain independent.
+
+The same helper ranks products by lifetime unreversed sale movements, one per receipt and product, with product ID as a stable tie-break. Share at most six ranks across the shop. Keep counts, turnover and other actors' receipts private. Hide out-of-stock and unpriced products from quick picks. All products remain searchable. Derive the ranks in the existing snapshot request without a cache or new write path.
+
+The [counter](../src/modules/transactions/sale-counter.tsx) keeps a single line per product. The [basket calculation](../src/modules/transactions/counter.ts) uses exact amounts from the shared line reader. **Confirm sale** runs the shared review and submits its validated command once. The editor freezes the reviewed body and key for unknown outcomes. Normal sales and voice share the same server checks, locks and posting functions. New pack lines carry the reviewed size and the locked product must match. A retry still resolves before price, size or balance checks.
+
+### Future Phase 6B and 6C contracts
+
+Extend sales and repayments with a single cash or UPI method for positive receipts. Retain unknown methods on historical data. UPI should preferably reach the owner directly. Owner checks against an independent bank or UPI record are append-only events linked to a reported receipt. Never increase collections twice.
+
+Use net posting-day sales and collections with linked reversals. Display new debt separately from outstanding debt. Compare daily handover with cash sales receipts plus cash repayments minus documented payouts from those funds. Normally purchases and expenses use separate funds and have no effect on expected handover. Record physical observations without ledger effects, including equal counts. Treat staff reports as unverified. Only the owner can post a separate correction. These contracts remain deferred until separately approved.
 
 ## Logical data model
 
@@ -90,7 +100,7 @@ erDiagram
 | `auth.users` | Supabase-managed identity. Keep credentials out of application tables. |
 | `shops` | Name, time zone and creation time. Currency is INR throughout the MVP. |
 | `shop_memberships` | Shop, auth user, role, display name, join time and optional revocation time. Keep shop/user pairs unique. |
-| `products` | Display name, unit, optional selling price in paise, optional nonnegative threshold and timestamps. Distinguish pack sizes in the display name. Unit is fixed once used. |
+| `products` | Display name, fixed unit, optional pack size, optional purchase and selling prices in paise, optional nonnegative threshold, revision and creation time. Purchase defaults are owner-only. |
 | `customers` | Display name, optional phone and timestamps. Names need not be unique. |
 | `activity_events` | Kind, actor, server posting time, actor label, details, source (manual or voice), optional reason and optional original event ID. At most one reversal per original. Preserve display labels required by history. |
 | `purchases` | Event ID, total paise, optional supplier text, bill reference and transcribed bill date. |

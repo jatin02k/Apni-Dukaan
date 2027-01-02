@@ -12,7 +12,8 @@ const problems: Record<string, string> = {
   "Negative udhar": "Reversing this entry would make udhar negative. Check later repayments first.",
   "Cannot reverse entry": "This entry cannot be reversed. Check Activity for an existing reversal.",
   "Product changed": "Product details changed. Reopen the product to review the latest details.",
-  "Product unchanged": "Change the name, price or alert threshold first.",
+  "Pack already used": "Add a separate product for a different size after the first stock movement.",
+  "Product unchanged": "Change the name, size, price or alert threshold first.",
   "Existing opening debt": "An opening udhar already exists. The owner must reverse it first.",
   "Employee unavailable": "Access has already changed. Check the employee list.",
   "Insufficient stock": "Insufficient stock. Check Inventory and adjust the count if needed.",
@@ -100,6 +101,8 @@ export async function customerBalance(shop: string, customer: string) {
   const session = await currentShop();
   if (session.status !== "ready" || session.shop?.id !== shop) return null;
   const { data, error } = await session.client.rpc("customer_balance", { selected: customer });
-  const result = z.object({ shop: z.literal(shop), balance: z.string().regex(/^\d+$/) }).safeParse(data);
+  const result = z
+    .object({ shop: z.literal(shop), balance: z.string().regex(/^\d+$/) })
+    .safeParse(data);
   return !error && result.success ? result.data.balance : null;
 }

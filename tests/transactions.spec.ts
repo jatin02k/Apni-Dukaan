@@ -40,17 +40,24 @@ test("manual posting reconciles stock, sales, credit and expenses", async ({ pag
   await field("Buy price").fill("10");
   await confirm("purchase");
   await button("New sale").click();
-  await dialog.getByRole("combobox", { name: "Product" }).selectOption({ index: 1 });
+  await dialog.getByRole("button", { name: /^Tea/ }).click();
+  await button("Partly paid").click();
+  await field("Amount received").fill("3");
+  await dialog.getByRole("combobox", { name: "Customer" }).selectOption({ index: 1 });
+  await button("Remove Tea").click();
+  await dialog.getByRole("button", { name: /^Tea/ }).click();
+  await expect(button("Confirm sale")).toBeDisabled();
+  await button("Partly paid").click();
+  await expect(field("Amount received")).toHaveValue("");
+  await expect(dialog.getByRole("combobox", { name: "Customer" })).toHaveValue("");
   await field("Quantity").fill("8");
-  await expect(field("Sell price")).toHaveValue("15.00");
-  await field("Payment").selectOption("partial");
+  await expect(dialog.getByRole("button", { name: /Change price/ })).toContainText("₹15 / pack");
   await field("Amount received").fill("25");
   await dialog.getByRole("combobox", { name: "Customer" }).selectOption({ index: 1 });
-  await button("Review sale").click();
+  await button("Confirm sale").click();
   await expect(dialog.getByRole("alert")).toContainText("Insufficient stock");
   await field("Quantity").fill("5");
-  await button("Review sale").click();
-  await expect(dialog).toContainText("₹50");
+  await expect(dialog).toContainText("New udhar ₹50");
   await page.screenshot({ path: info.outputPath("review.png") });
   // Discard the committed action's HTTP response. Retrying must return the
   // original receipt even though only two packs remain after the sale.
@@ -134,4 +141,97 @@ test("manual catalogue edits keep original product history", async ({ page }, in
   await expect(page.getByText("Opening stock · Tea", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /Product changed · Tea leaf/ }).click();
   await expect(page.getByRole("dialog")).toContainText("Previous nameTea");
+});
+
+test("whole bags, restocking and a fast sale alongside loose goods", async ({ page }, info) => {
+  test.skip(!process.env.KIRANA_TEST_SOCKET, "Requires disposable PostgreSQL");
+  test.setTimeout(60000);
+  const dialog = page.getByRole("dialog");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const click = (name: string) => button(name).click();
+  const save = async (name: string) => {
+    await click("Review " + name);
+    await click("Confirm " + name);
+    await expect(dialog).toHaveCount(0);
+  };
+  await page.goto("/auth?mode=signup");
+  await page.getByLabel("Email address").fill("counter-" + info.project.name + "@example.invalid");
+  await page.getByLabel("Password").fill("fixture-only");
+  await click("Create account");
+  await page.getByLabel("Shop name").fill("Rice Depot");
+  await click("Create shop");
+  await page.getByRole("link", { name: "Inventory" }).click();
+  for (const bag of [true, false]) {
+    await click("Add product");
+    await dialog.getByLabel("Product name").fill("Rice");
+    await dialog.getByLabel("Unit").selectOption(bag ? "pack" : "kg");
+    if (bag) {
+      await dialog.getByLabel("Pack size").fill("30");
+      await dialog.getByLabel("Purchase price").fill("1150");
+      await dialog.getByLabel("Low stock at").fill("2");
+    }
+    await dialog.getByLabel("Opening stock").fill(bag ? "2" : "5.25");
+    await dialog.getByLabel("Selling price").fill(bag ? "1500" : "55.50");
+    await save("product");
+  }
+  const bagRow = page.locator("details").filter({ hasText: "Rice · 30 kg" }).first();
+  if (!(await bagRow.evaluate((e) => e.hasAttribute("open")))) await bagRow.locator("summary").click();
+  await bagRow.getByRole("button", { name: "Restock" }).click();
+  await expect(dialog.getByLabel("Buy price")).toHaveValue("1150.00");
+  await dialog.getByLabel("Quantity").fill("3");
+  await save("purchase");
+  await expect(bagRow.locator("summary")).toContainText("5 packs");
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  const catalogue = dialog.getByRole("region", { name: "Choose products" });
+  const bag = catalogue.getByRole("button", { name: /30 kg/ });
+  const basket = dialog.getByRole("region", { name: "Basket" });
+  await click("New sale");
+  await dialog.getByLabel("Search products").fill("30 rice");
+  await expect(catalogue.locator(".counter-product")).toHaveCount(1);
+  await bag.click();
+  await dialog.getByRole("button", { name: /Increase Rice/ }).click();
+  await expect(dialog.getByLabel("Quantity")).toHaveValue("2");
+  await dialog.getByRole("button", { name: /Decrease Rice/ }).click();
+  await catalogue.getByRole("button", { name: /5.25 kg/ }).click();
+  await dialog.getByLabel("Quantity Rice in kg").fill("0.5");
+  await expect(dialog.locator("footer")).toContainText("₹1,527.75");
+  await expect(basket).toContainText("4.75 kg after sale");
+  await click("Paid in full");
+  await expect(dialog.getByLabel("Customer")).toHaveCount(0);
+  await expect(dialog.getByText("Review sale")).toHaveCount(0);
+  await expect(button("Confirm sale")).toBeInViewport();
+  const left = await catalogue.boundingBox(),
+    right = await basket.boundingBox();
+  expect(
+    info.project.name === "mobile"
+      ? right!.y >= left!.y + left!.height - 1
+      : right!.x > left!.x + left!.width - 1,
+  ).toBe(true);
+  expect(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath("basket.png") });
+  await button("Confirm sale").evaluate((b) => {
+    (b as HTMLButtonElement).click();
+    (b as HTMLButtonElement).click();
+  });
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByLabel("Daily overview")).toContainText("₹1,527.75");
+
+  const start = Date.now();
+  await click("New sale");
+  await expect(catalogue.getByText("Frequently sold")).toBeVisible();
+  await bag.click();
+  await click("Paid in full");
+  await click("Confirm sale");
+  await expect(dialog).toHaveCount(0);
+  const elapsed = Date.now() - start;
+  console.log(info.project.name + " automated four-tap counter sale " + elapsed + " ms");
+  expect(elapsed).toBeLessThan(10000);
+  await expect(page.getByLabel("Daily overview")).toContainText("₹3,027.75");
+  await page.getByRole("link", { name: "Inventory" }).click();
+  await expect(bagRow.locator("summary")).toContainText("3 packs");
+  await expect(page.getByText("4.75 kg", { exact: true })).toBeVisible();
+  if (!(await bagRow.evaluate((e) => e.hasAttribute("open")))) await bagRow.locator("summary").click();
+  await bagRow.getByRole("button", { name: /movements/i }).click();
+  await expect(bagRow.getByRole("button", { name: /Purchase/ })).toContainText("+3 packs");
+  await expect(bagRow.getByRole("button", { name: /Sale/ })).toHaveCount(2);
 });

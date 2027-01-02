@@ -6,11 +6,23 @@ import { X } from "lucide-react";
 import { Details } from "@/modules/shop/ui";
 import type { VoiceDraft } from "../voice/resolve";
 import { customerBalance, post } from "./actions";
-import { amount, rupees, stockLabel, paise, type Product, type Kind, type Snapshot } from "./domain";
+import { SaleCounter } from "./sale-counter";
+import {
+  sizeLocked,
+  sizeUnits,
+  amount,
+  rupees,
+  stockLabel,
+  paise,
+  type Product,
+  type Kind,
+  type Snapshot,
+} from "./domain";
 import {
   customerLabel,
   emptyLine,
   newDraft,
+  priceInput,
   readLine,
   review,
   type Draft,
@@ -54,11 +66,6 @@ function options<T extends { id: string }>(
   );
 }
 
-function listed(p?: Product) {
-  if (!p?.price) return "";
-  const digits = p.price.padStart(3, "0");
-  return digits.slice(0, -2) + "." + digits.slice(-2);
-}
 function differs(input: string, p?: Product) {
   try {
     return !!p?.price && paise(input) !== p.price;
@@ -85,7 +92,10 @@ function OrderLines({
       {lines.map((line, i) => {
         const product = shop.products.find((p) => p.id === line.product);
         function update(fields: Partial<typeof line>) {
-          change({ ...draft, lines: lines.map((v, index) => (index === i ? { ...v, ...fields } : v)) });
+          change({
+            ...draft,
+            lines: lines.map((v, index) => (index === i ? { ...v, ...fields } : v)),
+          });
         }
         function pick(p?: Product) {
           const keep =
@@ -94,7 +104,8 @@ function OrderLines({
             product: p?.id ?? "",
             listedPrice: p?.price ?? undefined,
             overrideReason: "",
-            price: sale && manual ? listed(p) : keep ? line.price : "",
+            packSize: p?.packSize ?? null,
+            price: manual ? priceInput(sale ? p?.price : p?.purchasePrice) : keep ? line.price : "",
             quantity: keep ? line.quantity : "",
           });
         }
@@ -161,7 +172,11 @@ function OrderLines({
                 className="text-action"
                 type="button"
                 onClick={() => {
-                  update({ price: listed(product), listedPrice: product.price!, overrideReason: "" });
+                  update({
+                    price: priceInput(product.price),
+                    listedPrice: product.price!,
+                    overrideReason: "",
+                  });
                 }}
               >
                 Use selling price {rupees(product.price)}
@@ -200,6 +215,43 @@ function OrderLines({
           onClick={() => change({ ...draft, lines: [...lines, emptyLine] })}
         >
           + Add item
+        </button>
+      )}
+    </>
+  );
+}
+
+function CustomerPicker({
+  draft,
+  shop,
+  change,
+  add,
+}: {
+  draft: Draft;
+  shop: Snapshot;
+  change: (value: Draft) => void;
+  add: () => void;
+}) {
+  const customer = shop.customers.find((c) => c.id === draft.fields.customer);
+  return (
+    <>
+      <label>
+        Customer
+        <select
+          required
+          value={draft.fields.customer ?? ""}
+          onChange={(e) => change({ ...draft, fields: { ...draft.fields, customer: e.target.value } })}
+        >
+          <option value="">Choose customer</option>
+          {options(shop.customers, draft.customerCandidates, customerLabel)}
+        </select>
+      </label>
+      {customer && (
+        <p className="hint">Outstanding {customer.balance === null ? "—" : rupees(customer.balance)}</p>
+      )}
+      {draft.kind === "sale" && (
+        <button type="button" className="text-action" onClick={() => add()}>
+          + Add customer
         </button>
       )}
     </>
@@ -281,22 +333,49 @@ function Fields({
       )}
       {(kind === "product" || kind === "edit_product") && (
         <>
-          {field("name", "Product name and pack size")}
+          {field("name", "Product name")}
           {kind === "product" && (
-            <>
+            <div className="grid grid-cols-2 gap-3">
               <label>
                 Unit
                 <select required value={f.unit ?? ""} onChange={(e) => set("unit", e.target.value)}>
                   <option value="">Choose unit</option>
-                  {["piece", "pack", "kg", "litre"].map((u) => (
-                    <option key={u}>{u}</option>
-                  ))}
+                  <option value="piece">Piece</option>
+                  <option value="pack">Pack or bag</option>
+                  <option value="kg">Loose kg</option>
+                  <option value="litre">Loose litre</option>
                 </select>
               </label>
               {field("count", "Opening stock", true)}
+            </div>
+          )}
+          {(product?.unit ?? f.unit) === "pack" && (
+            <>
+              <fieldset
+                disabled={!!product && sizeLocked(product)}
+                className="grid min-w-0 grid-cols-[1fr_6rem] gap-3"
+              >
+                {field("size", "Pack size", true, true)}
+                <label>
+                  Measure
+                  <select value={f.sizeUnit || "kg"} onChange={(e) => set("sizeUnit", e.target.value)}>
+                    {sizeUnits.map((u) => (
+                      <option key={u}>{u}</option>
+                    ))}
+                  </select>
+                </label>
+              </fieldset>
+              <p className="text-sm text-muted-foreground">
+                {product && sizeLocked(product)
+                  ? "Size is fixed after the first movement. Add other sizes separately."
+                  : "Count and price whole packs or bags. Add loose stock separately."}
+              </p>
             </>
           )}
-          {field("price", "Selling price ₹", true, true)}
+          <div className="grid grid-cols-2 gap-3">
+            {field("purchasePrice", "Purchase price ₹", true, true)}
+            {field("price", "Selling price ₹", true, true)}
+          </div>
           {field("threshold", "Low stock at", true, true)}
         </>
       )}
@@ -345,29 +424,13 @@ function Fields({
               </select>
             </label>
           )}
-          {kind === "sale" && f.settlement === "partial" && field("received", "Amount received ₹", true)}
+          {kind === "sale" &&
+            f.settlement === "partial" &&
+            field("received", "Amount received ₹", true)}
         </>
       )}
       {(kind === "repayment" || (kind === "sale" && ["partial", "credit"].includes(f.settlement))) && (
-        <>
-          <label>
-            Customer
-            <select required value={f.customer ?? ""} onChange={(e) => set("customer", e.target.value)}>
-              <option value="">Choose customer</option>
-              {options(shop.customers, draft.customerCandidates, customerLabel)}
-            </select>
-          </label>
-          {customer && (
-            <p className="hint">
-              Outstanding {customer.balance === null ? "—" : rupees(customer.balance)}
-            </p>
-          )}
-          {kind === "sale" && (
-            <button type="button" className="text-action" onClick={() => add("customer")}>
-              + Add customer
-            </button>
-          )}
-        </>
+        <CustomerPicker draft={draft} shop={shop} change={change} add={() => add("customer")} />
       )}
       {kind === "expense" && field("description", "Description")}
       {(kind === "expense" || kind === "repayment") && field("amount", "Amount ₹", true)}
@@ -449,8 +512,20 @@ export function Editor({
       edit();
     } else close();
   }
-  function confirm() {
-    if (!intent || lock.current) return;
+  const counter = draft.kind === "sale" && !voice && !intent;
+  function change(value: Draft) {
+    setDraft(value);
+    setNotice("");
+    setError("");
+    setDuplicate(false);
+  }
+  function add(kind: "product" | "customer") {
+    setParent(draft);
+    setDraft(newDraft({ kind }));
+    edit();
+  }
+  function confirm(entry = intent) {
+    if (!entry || lock.current || pending) return;
     if (!navigator.onLine) {
       setError("Connect to the internet to save.");
       return;
@@ -459,8 +534,8 @@ export function Editor({
     transition(async () => {
       const result = await post({
         shop: shop.shop,
-        key: intent.key,
-        body: intent.body,
+        key: entry.key,
+        body: entry.body,
         source: voice && !parent ? "voice" : "manual",
         confirmed: true,
       }).catch(() => ({
@@ -469,7 +544,8 @@ export function Editor({
       lock.current = false;
       if (result.status === "saved") {
         setUnknown(false);
-        const message = name[0].toUpperCase() + name.slice(1) + " saved · " + result.receipt.slice(0, 8);
+        const message =
+          name[0].toUpperCase() + name.slice(1) + " saved · " + result.receipt.slice(0, 8);
         if (parent) {
           setDraft(parent);
           setParent(undefined);
@@ -477,6 +553,7 @@ export function Editor({
           setNotice(message + ". Select it below.");
         } else saved(message);
       } else if (result.status === "unknown") {
+        setIntent(entry);
         setUnknown(true);
         setError("Status unknown. Retry this same entry safely or check Activity.");
       } else {
@@ -497,8 +574,12 @@ export function Editor({
     >
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-[#122d23]/40" />
-        <Dialog.Popup ref={popup} className="sheet wrap-anywhere" tabIndex={-1}>
-          <div className="mb-4 flex items-center justify-between gap-2">
+        <Dialog.Popup
+          ref={popup}
+          className={counter ? "sheet counter-sheet wrap-anywhere" : "sheet wrap-anywhere"}
+          tabIndex={-1}
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
             <Dialog.Title className="text-xl font-bold">
               {intent
                 ? "Review"
@@ -535,7 +616,47 @@ export function Editor({
               {notice}
             </p>
           )}
-          {intent ? (
+          {counter ? (
+            <SaleCounter
+              shop={context}
+              draft={draft}
+              change={change}
+              pending={pending}
+              error={error}
+              addProduct={() => add("product")}
+              customerPicker={
+                <>
+                  <CustomerPicker
+                    draft={draft}
+                    shop={context}
+                    change={change}
+                    add={() => add("customer")}
+                  />
+                  {needsBalance &&
+                    (selected?.id !== customerId ? (
+                      <p role="status">Checking balance…</p>
+                    ) : (
+                      selected.balance === null && (
+                        <button
+                          type="button"
+                          className="text-action"
+                          onClick={() => setRetry((r) => r + 1)}
+                        >
+                          Retry balance lookup
+                        </button>
+                      )
+                    ))}
+                </>
+              }
+              confirm={() => {
+                try {
+                  confirm({ ...review(draft, context), key: crypto.randomUUID() });
+                } catch (error) {
+                  setError((error as Error).message);
+                }
+              }}
+            />
+          ) : intent ? (
             <Details rows={intent.rows} />
           ) : (
             <form
@@ -575,22 +696,13 @@ export function Editor({
                   manual={!voice || !!parent}
                   draft={draft}
                   shop={context}
-                  change={(value) => {
-                    setDraft(value);
-                    setNotice("");
-                    setError("");
-                    setDuplicate(false);
-                  }}
-                  add={(kind) => {
-                    setParent(draft);
-                    setDraft(newDraft({ kind }));
-                    edit();
-                  }}
+                  change={change}
+                  add={add}
                 />
               </fieldset>
             </form>
           )}
-          {error && (
+          {!counter && error && (
             <p role="alert" className="mt-3 text-sm font-medium text-destructive">
               {error}
             </p>
@@ -600,22 +712,24 @@ export function Editor({
               Check Activity in a new tab
             </a>
           )}
-          <div className="mt-5 flex gap-3">
-            {!unknown && (
-              <button className="text-action" disabled={pending} onClick={intent ? edit : cancel}>
-                {intent ? "Edit" : "Cancel"}
-              </button>
-            )}
-            {intent ? (
-              <button className="save-entry flex-1" disabled={pending} onClick={confirm}>
-                {pending ? "Saving…" : unknown ? "Retry same entry" : "Confirm " + name}
-              </button>
-            ) : (
-              <button type="submit" form="entry" className="save-entry flex-1">
-                {duplicate ? "Review as separate purchase" : "Review " + name}
-              </button>
-            )}
-          </div>
+          {!counter && (
+            <div className="mt-5 flex gap-3">
+              {!unknown && (
+                <button className="text-action" disabled={pending} onClick={intent ? edit : cancel}>
+                  {intent ? "Edit" : "Cancel"}
+                </button>
+              )}
+              {intent ? (
+                <button className="save-entry flex-1" disabled={pending} onClick={() => confirm()}>
+                  {pending ? "Saving…" : unknown ? "Retry same entry" : "Confirm " + name}
+                </button>
+              ) : (
+                <button type="submit" form="entry" className="save-entry flex-1">
+                  {duplicate ? "Review as separate purchase" : "Review " + name}
+                </button>
+              )}
+            </div>
+          )}
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

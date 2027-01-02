@@ -16,7 +16,27 @@ const label = z.string().trim().min(1, "Enter a value.").max(120);
 const note = z.string().trim().min(1, "Enter a reason or description.").max(240);
 const balance = z.string().regex(/^\d{1,30}$/);
 const id = z.uuid("Select a record.");
-const line = z.strictObject({ product: id, quantity, price: positive });
+// Pack sizes are labels. Ledger quantities always use the fixed selling unit.
+export const sizeUnits = ["kg", "g", "litre", "ml", "pcs"] as const;
+const packSize = z
+  .string()
+  .regex(
+    /^([1-9][0-9]{0,8} pcs|([1-9][0-9]{0,8}([.][0-9]{0,2}[1-9])?|0[.][0-9]{0,2}[1-9]) (g|kg|ml|litre))$/,
+    "Enter a positive pack size. Pieces must be whole.",
+  );
+const settings = {
+  name: label,
+  threshold: quantity.optional(),
+  price: positive.optional(),
+  purchasePrice: positive.nullish(),
+  packSize: packSize.nullish(),
+};
+const line = z.strictObject({
+  product: id,
+  quantity,
+  price: positive,
+  packSize: packSize.nullish(),
+});
 const saleLine = line
   .extend({ listedPrice: positive, overrideReason: note.optional() })
   .refine(
@@ -69,11 +89,9 @@ export const command = z
   .discriminatedUnion("kind", [
     z.strictObject({
       kind: z.literal("product"),
-      name: label,
+      ...settings,
       unit: units,
       count: quantity,
-      threshold: quantity.optional(),
-      price: positive.optional(),
     }),
     z.strictObject({
       kind: z.literal("customer"),
@@ -89,7 +107,11 @@ export const command = z
       expected: quantity,
       reason: note,
     }),
-    z.strictObject({ kind: z.literal("invite"), name: label, email: z.email().max(254).toLowerCase() }),
+    z.strictObject({
+      kind: z.literal("invite"),
+      name: label,
+      email: z.email().max(254).toLowerCase(),
+    }),
     z.strictObject({ kind: z.literal("cancel_invite"), invite: id }),
     z.strictObject({ kind: z.literal("revoke_employee"), invite: id }),
     z.strictObject({ kind: z.literal("reversal"), original: id, reason: note }),
@@ -97,13 +119,21 @@ export const command = z
       kind: z.literal("edit_product"),
       product: id,
       revision: z.int().nonnegative(),
-      name: label,
-      threshold: quantity.optional(),
-      price: positive.optional(),
+      ...settings,
     }),
-    z.strictObject({ kind: z.literal("opening_debt"), customer: id, opening: positive, reason: note }),
+    z.strictObject({
+      kind: z.literal("opening_debt"),
+      customer: id,
+      opening: positive,
+      reason: note,
+    }),
     z.strictObject({ kind: z.literal("expense"), description: note, total: positive }),
-    z.strictObject({ kind: z.literal("repayment"), customer: id, total: positive, expected: balance }),
+    z.strictObject({
+      kind: z.literal("repayment"),
+      customer: id,
+      total: positive,
+      expected: balance,
+    }),
     z.strictObject({
       kind: z.literal("purchase"),
       ...order,
@@ -130,6 +160,8 @@ export const command = z
         (value.threshold && !wholeUnit(value.unit, value.threshold)))
     )
       issue("Use whole pieces or packs.");
+    if (value.kind === "product" && value.packSize && value.unit !== "pack")
+      issue("Only packs and bags have a pack size.");
     if (value.kind === "customer" && !!value.opening !== !!value.reason)
       issue("Include an amount and reason for opening debt.");
     if (value.kind === "adjustment" && value.expected === value.count)
@@ -203,6 +235,8 @@ const entry = z.object({
   details: z.object({
     previousName: z.string().optional(),
     previousPrice: integer.nullish(),
+    previousPurchasePrice: integer.nullish(),
+    purchasePrice: integer.nullish(),
     previousThreshold: numeric.nullish(),
     price: integer.nullish(),
     threshold: numeric.nullish(),
@@ -269,6 +303,10 @@ export const snapshot = z.object({
       stock: numeric,
       revision: z.int().nonnegative().optional(),
       price: integer.nullable(),
+      packSize: packSize.nullish(),
+      purchasePrice: integer.nullish(),
+      sizeLocked: z.boolean().optional(),
+      frequent: z.int().min(1).max(6).nullish(),
       threshold: numeric.nullable(),
     }),
   ),
@@ -286,6 +324,7 @@ export type Snapshot = z.infer<typeof snapshot>;
 export type Entry = z.infer<typeof entry>;
 export type Product = Snapshot["products"][number];
 export type Customer = Snapshot["customers"][number];
+export const sizeLocked = (p: Product) => !!p.sizeLocked || milli(p.stock) > zero;
 export const isLow = (p: Product) => p.threshold !== null && milli(p.stock) <= milli(p.threshold);
 
 export const activityQuery = z.strictObject({

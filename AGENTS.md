@@ -22,8 +22,8 @@ Build a simple online, mobile-first shop management PWA for Indian wholesale and
 
 ## Delivery order
 
-- Phase 5A verifies individual accounts, access, audit history and owner reversals. Phase 5B restricts employees and enforces selling prices. Verify Phase 5 and obtain approval before starting Phase 6.
-- Phase 6A covers whole bags, separately stocked loose goods and a ten-second ordinary sale target. Phase 6B distinguishes recorded cash, reported UPI and udhar. Phase 6C adds physical observations, daily cash handover, owner UPI checks and the owner overview.
+- Phase 5A verifies individual accounts, access, audit history and owner reversals. Phase 5B restricts employees and enforces selling prices. Keep the live owner and employee walkthrough as a rollout check.
+- Phase 6A covers wholesale inventory and the manual sales counter. Target a ten-second ordinary sale. Obtain approval before deploying migrations or starting 6B. Phase 6B distinguishes recorded cash, reported UPI and udhar. Phase 6C adds physical observations, daily cash handover, owner UPI checks and the owner overview.
 - Phase 7 verifies end-to-end workflows and deployment. Preserve voice through Phases 5–7. Phase 8 adds the universal voice and text agent using the same authorization and commands. Phase 9 evaluates and improves accuracy. Defer images indefinitely.
 
 ## Before making changes
@@ -42,7 +42,8 @@ The documents describe a target system. Treat provisional defaults as assumption
 - Authenticate and authorize every protected read and write. Derive shop access from verified identity and membership. Enforce tenant boundaries in database policies, foreign keys and private Storage. Never expose secrets or share cached shop data across users.
 - Check the active owner or employee membership for every request and database command. Reserve financial summaries, team management, full shop history and reversals for owners. Employees use individual verified accounts. Never accept identity, role or invitation email proof from client metadata.
 - Employees may sell at listed prices, add customers without opening debt and record repayments. Only owners manage products, prices, opening balances, purchases, expenses and stock corrections. Require the listed price and a reason for every owner-only price override. Apply these rules equally to voice and manual entry.
-- In Phase 6, prefer UPI directly to the owner. Manual comparison against the owner's bank or UPI app is sufficient. Compare daily cash handovers with cash from sales and repayments. Subtract documented cash outflows only when paid from those collections. An employee stock count is an observation and never changes inventory.
+- Treat a bag as one whole pack. Store its size as a label and keep loose goods on their own product ledger. Lock size after the first movement. Keep purchase prices owner-only and preserve actual bill prices. The manual counter reviews inline and posts only on explicit confirmation. Keep voice review separate.
+- In Phase 6B and 6C, prefer UPI directly to the owner. Manual comparison against the owner's bank or UPI app is sufficient. Compare daily cash handovers with cash from sales and repayments. Subtract documented cash outflows only when paid from those collections. An employee stock count is an observation and never changes inventory.
 - Audit each successful mutation in the same transaction. Preserve actor identity, entry source, timestamp, details and prior values. Revocation keeps historical references. Require a reason for every linked reversal.
 - Post each transaction through one atomic, idempotent database command. Include all ledger effects and the activity event. Never split a posting across independent API calls.
 - Use integer paise and exact quantities. Record stock changes as signed movements and customer debt as signed ledger entries. Correct posted history with linked reversals. Never rewrite balances or delete posted entries to fix mistakes.

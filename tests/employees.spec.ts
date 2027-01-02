@@ -61,7 +61,7 @@ test("employee accepts the invitation, posts manually and loses access while aud
     await staff.keyboard.press("Escape");
     await staff.goto("/inventory");
     await staff.getByText("Basmati 30 kg", { exact: true }).click();
-    for (const name of ["Add product", "Edit product", "Adjust stock"])
+    for (const name of ["Add product", "Edit product", "Adjust stock", "Restock"])
       await expect(button(staff, name)).toHaveCount(0);
     await staff.goto("/udhar");
     await button(staff, "Add customer").click();
@@ -74,14 +74,16 @@ test("employee accepts the invitation, posts manually and loses access while aud
     await button(staff, "New sale").click();
     const dialog = staff.getByRole("dialog");
     await expect(dialog.getByText("+ Add product")).toHaveCount(0);
-    await dialog.getByRole("combobox", { name: "Product", exact: true }).selectOption({ index: 1 });
-    await expect(dialog.getByLabel("Sell price")).toHaveValue("75.00");
-    await expect(dialog.getByLabel("Sell price")).toHaveAttribute("readonly", "");
-    await dialog.getByLabel("Quantity").fill("1");
-    await dialog.getByLabel("Payment").selectOption("credit");
+    await dialog.getByRole("button", { name: /^Basmati/ }).click();
+    await expect(dialog.getByText("₹75 / pack")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /Change price/ })).toHaveCount(0);
+    await expect(dialog.getByLabel("Sell price")).toHaveCount(0);
+    await expect(dialog.getByLabel("Quantity")).toHaveValue("1");
+    await button(staff, "Udhar").click();
     await dialog.getByRole("combobox", { name: "Customer", exact: true }).selectOption({ index: 1 });
     await expect(dialog).toContainText("Outstanding ₹0");
-    await confirm(staff, "sale");
+    await button(staff, "Confirm sale").click();
+    await expect(dialog).toHaveCount(0);
     await staff.goto("/activity");
     await staff.getByRole("button", { name: /Sale · Ravi/ }).click();
     await expect(staff.getByRole("dialog")).toContainText("Meena");
@@ -118,14 +120,15 @@ test("employee accepts the invitation, posts manually and loses access while aud
     await expect(page.getByLabel("Daily overview")).toContainText("Expenses₹0");
     await button(page, "New sale").click();
     const ownerDialog = page.getByRole("dialog");
-    await ownerDialog.getByRole("combobox", { name: "Product", exact: true }).selectOption({ index: 1 });
-    await ownerDialog.getByLabel("Quantity").fill("1");
+    await ownerDialog.getByRole("button", { name: /^Basmati/ }).click();
+    await ownerDialog.getByRole("button", { name: /Change price/ }).click();
     await ownerDialog.getByLabel("Sell price").fill("70");
-    await ownerDialog.getByLabel("Payment").selectOption("paid");
-    await button(page, "Review sale").click();
-    await expect(button(page, "Confirm sale")).toHaveCount(0);
+    await button(page, "Paid in full").click();
+    await button(page, "Confirm sale").click();
+    await expect(ownerDialog.getByRole("alert")).toContainText("reason");
     await ownerDialog.getByLabel("Reason for one-off price").fill("Wholesale rate");
-    await confirm(page, "sale");
+    await button(page, "Confirm sale").click();
+    await expect(ownerDialog).toHaveCount(0);
     await page.goto("/activity");
     await page
       .getByRole("button", { name: /Sale.*₹70/ })

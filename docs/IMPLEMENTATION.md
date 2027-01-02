@@ -2,9 +2,39 @@
 
 Use [Product](PRODUCT.md) for journey IDs and acceptance criteria, [Architecture](ARCHITECTURE.md) for data and command contracts, and [AGENTS.md](../AGENTS.md) for repository rules.
 
+## Phase 6A — Wholesale inventory and fast sales (P12)
+
+**The Phase 6A database migration is live on Apni Dukaan production.** The application has been verified locally. Keep 6B and 6C out of this release. Preserve the existing voice proposal and review flow.
+
+### Counter and inventory
+
+- In **Inventory → Add product**, choose Piece, Pack or bag, Loose kg or Loose litre. For a 30 kg rice bag, enter Rice, Pack or bag, size 30 and kg. Enter opening stock and optional purchase price, selling price and low-stock threshold in packs. Create loose Rice separately in kg. A size can be edited before the first movement. Existing pack names remain intact and historical prices are never inferred. Afterwards use a separate product, even if a previously used pack is sold out.
+- Expand a product to view its stock, alert, and movement history. Owners can select **Restock** to open a purchase with that product and its configured price. Enter the quantity, check the bill price and confirm. Changing one purchase leaves the catalogue alone. Employees see their own movements and cannot view costs, restock or edit products.
+- **Home → New sale** opens a [counter](../src/modules/transactions/sale-counter.tsx) with search, ranked items and inline review. Tap a piece or pack to add one. Enter loose quantities directly. Adjust quantities, remove lines or tap a price as owner to enter a one-off amount with a reason. Choose **Paid in full**, **Partly paid** or **Udhar**. Only unpaid balances require a customer. Check the resulting stock, total and any debt, then **Confirm sale**. The same-key recovery screen remains available after an uncertain response.
+
+### Local verification — 2 January 2027
+
+- Type checking, lint, 51 Vitest tests and the production build passed. The [counter tests](../src/modules/transactions/counter.test.ts) compare displayed and reviewed paise totals, exercise incomplete inputs and reject changed pack sizes, stale pricing and fractional bags.
+- `npm run test:db` passed on disposable PostgreSQL 18 with a restricted installer. The [populated upgrade test](../supabase/tests/wholesale_upgrade.sql) verifies that legacy stock, missing settings and retried receipts survive the 5B upgrade. The [wholesale tests](../supabase/tests/wholesale.sql) verify separate stock, size locking after sell-out, purchase price privacy, audit details, staff restrictions, isolation and reversal-aware ranking. Existing tests also cover racing submissions, the last available units and rollback.
+- After building, `npm run test:workflows -- --workers=3` passed all 54 Chromium cases across 360×800, 800×1024 and 1366×900. The [manual workflows](../tests/transactions.spec.ts) cover restock, separate bags and loose stock, product history, double taps, basket clearing, credit, lost-response retries and responsive layout. The [employee workflow](../tests/employees.spec.ts) covers restricted actions, list pricing, credit, owner overrides, revocation and reversal. Voice regression tests passed.
+- The automated four-tap sale took 180 ms on the phone viewport, 206 ms on tablet and 169 ms on desktop in the final local run. These timings cover Playwright input through dialog dismissal with loopback Auth and API fixtures. The ten-second target still needs a human trial on a real phone and network.
+
+### Hosted database verification — 2 January 2027
+
+- All eight prior versions and 413 preflight catalogue entries matched the local baseline. After approval, Supabase CLI 3.8.0 applied only the [wholesale inventory migration](../supabase/migrations/20270102091950_wholesale_inventory.sql). All nine versions matched in `migration list --remote`. The final `db push --remote --dry-run --skip-vault` returned zero pending migrations, seeds or roles.
+- All 419 checked catalogue entries matched the local installation, including RLS on 15 tables, 55 policies, 111 validated constraints, four enabled triggers, function definitions, owners and grants. Authenticated users can read pack sizes directly. The purchase price column is protected and the snapshot helper checks active owner membership before returning costs.
+- Read-only checks confirmed unchanged legacy catalogue data, inventory movements, activity and credit ledger entries. The new size and cost fields remained unset for existing products. Purchase and sale quantities matched stock movements, units were consistent, and no negative stock or debt was found. Receipt, reversal and audit checks passed.
+- The restricted login was denied direct purchase price, counter helper, audit and membership reads. Nonmember quote, manual and voice submissions were rejected in read-only transactions. Anonymous PostgREST reads were denied. Employee pricing, revocation, cross-shop access and invalid pack submissions passed on disposable PostgreSQL with the same schema. There was no active employee in production.
+
+### Remaining rollout checks
+
+1. Run the matching Phase 6A application against the migrated database. Do not replay migrations or use test seeds in production.
+2. Complete the two-account walkthrough below in an approved environment, including employee cost privacy and sale pricing.
+3. Time a one-item paid sale on a representative phone and network at the counter. Include human input and acknowledgement. Require separate approval for 6B.
+
 ## Phase 5 — Employee access, audit history and authorized pricing
 
-**Verified locally. Hosted approval, application and smoke checks pending.** This phase covers P01–P08, P10 and P11 with regression coverage for P09. Keep all daily operations usable without AI. Do not start Phase 6 until Phase 5 is verified and approved.
+**Both migrations are live. Hosted database checks passed. A two-account Auth walkthrough remains open.** This phase covers P01–P08, P10 and P11 with regression coverage for P09. Keep all daily operations usable without AI. The owner requested local Phase 6A implementation following the hosted database checks.
 
 ### Phase 5A — Individual access and audit
 
@@ -23,16 +53,22 @@ Use [Product](PRODUCT.md) for journey IDs and acceptance criteria, [Architecture
 
 ### Setup and verification gate
 
-1. On 30 December 2026, Supabase CLI 3.8.0 `migration list --remote` showed six matching versions through `20261228170035` in Apni Dukaan production. Both `20261229133010` and `20261230110000` were absent from hosted history. A separate read-only catalogue check with the restricted login confirmed the voice function exists and the invitation table, revocation column, history RPC, price lookup and listed-price column are absent. The hosted dry run with `--skip-vault` listed exactly these two migrations, with no seeds or roles queued. A full schema comparison remains open. No remote migration was applied.
-2. Keep email/password and Confirm email enabled, anonymous sign-in disabled and confirmation redirects configured. Keep the existing restricted posting login and verified TLS. No new services or credentials are required.
-3. Obtain explicit approval for both migrations. Recheck history and schema for drift and run `npx supabase db push --remote --dry-run --skip-vault`. Stop on unexpected differences. Keep employee invitations and access unavailable until both migrations have succeeded and the matching application is running. Never release 5A's wider permissions alone. Do not apply seeds or replay prior migrations.
-4. Verify all eight versions, an empty dry run, RLS, private grants, PostgREST membership embedding and the customer lookup. Exercise onboarding, invitation, permitted and denied operations, history, retry and revocation with two separate verified accounts in an approved environment. Require hosted verification and owner sign-off before Phase 6.
+1. Keep email/password and Confirm email enabled, anonymous sign-in disabled and confirmation redirects configured. Keep the existing restricted posting login and verified TLS. No new services or credentials are required.
+2. Run the matching 5B application before inviting staff. Never release 5A's wider permissions alone. Do not apply seeds or replay prior migrations on a hosted shop.
+3. No active employee membership was present during hosted verification. With two separate verified accounts in an approved environment, check onboarding, invitation, authenticated PostgREST membership embedding, customer lookup, permitted and denied operations, history, retry and revocation. Verify with the owner before pilot rollout.
+
+### Hosted database verification — 1 January 2027
+
+- Apni Dukaan production matched the first six versions and all 344 preflight catalogue entries. After approval, Supabase CLI 3.8.0 applied only `20261229133010_employee_audit.sql` followed by `20261230110000_employee_permissions.sql`. All eight versions matched in `migration list --remote`. The final `db push --remote --dry-run --skip-vault` returned zero pending migrations, seeds or roles.
+- All 413 checked catalogue entries matched the disposable database, including RLS on 15 tables, 55 policies, role and function privileges, function bodies, constraints, indexes and four enabled triggers.
+- Read-only checks found no inconsistencies in actor and source attribution, receipt and document links, totals, stock, udhar, repayments, price overrides or reversals. Application roles cannot update or delete posted history.
+- The restricted login could neither read audit or membership tables directly nor invoke the owner helper or select an entry source through the core function. Random nonmember IDs were denied prices and both manual and voice posting. Anonymous PostgREST requests for shop membership, invitations, customer balance, snapshot and history all returned HTTP 401 with SQLSTATE 42501. No production test accounts or transactions were created.
 
 ### Local evidence
 
 On 30 December 2026, type checking, lint, 47 Vitest tests, the production build, `npm run test:db` and `npm run test:workflows` passed. All 51 Chromium cases passed across phone, tablet and desktop sizes. Coverage includes expired invitations, staff menu restrictions, customer privacy, altered list and charged prices, unauthorized voice proposals, independent override reasons per line and replays after a price change.
 
-The original Phase 5A SQL suite passed against disposable PostgreSQL 18. The [runner](../supabase/tests/run.sh) also covers fresh setup, the [5A to 5B upgrade](../supabase/tests/permissions_upgrade.sql), [membership lifecycle](../supabase/tests/employees.sql), [forged submissions](../supabase/tests/permissions.sql), rollback, tenant isolation and concurrency. [Browser coverage](../tests/employees.spec.ts) uses real SQL with synthetic Auth and PostgREST. Exact hosted PostgreSQL and live Auth behavior remain unverified.
+The [membership lifecycle](../supabase/tests/employees.sql) and [forged submission](../supabase/tests/permissions.sql) suites passed again on disposable PostgreSQL 18 on 1 January 2027. The [runner](../supabase/tests/run.sh) also covers fresh setup, the [5A to 5B upgrade](../supabase/tests/permissions_upgrade.sql), rollback, tenant isolation and concurrency. [Browser coverage](../tests/employees.spec.ts) uses real SQL with synthetic Auth and PostgREST.
 
 ## Revised roadmap
 
@@ -40,7 +76,7 @@ The original Phase 5A SQL suite passed against disposable PostgreSQL 18. The [ru
 | --- | --- |
 | 1–4 | Existing mobile shell, Supabase access, manual posting and voice proposals. |
 | 5A | Verify employee accounts, invitations, audit attribution, revocation and owner reversals. |
-| 5B | Restrict operations and prices at all three layers. Require verified Phase 5 and approval before advancing. |
+| 5B | Restrict operations and prices at all three layers. Hosted database checks passed. Keep the live Auth walkthrough open for rollout. |
 | 6A | P12. Whole bags and separate loose stock, frequent products and a ten-second ordinary sale target. |
 | 6B | P13. Cash or UPI per receipt, partial payments and udhar. Prefer UPI directly to the owner. |
 | 6C | P14. Owner dashboard, manual UPI matching, physical observations and daily cash handover. Deduct documented payouts only when funded by collections. Staff counts require independent review. |
@@ -48,7 +84,7 @@ The original Phase 5A SQL suite passed against disposable PostgreSQL 18. The [ru
 | 8 | Universal voice and text agent using the same permissions and confirmed commands. |
 | 9 | Accuracy testing and optimization with consented or synthetic examples. |
 
-Phase 6 is deferred. Preserve voice through Phase 7. Image entry is deferred indefinitely. Exclude GST accounting, advanced analytics, scanners, gateways and additional services. The historical delivery notes below describe earlier releases. Phase 5 supersedes their permissions and pricing assumptions.
+Phases 6B and 6C are deferred. Preserve voice through Phase 7. Image entry is deferred indefinitely. Exclude GST accounting, advanced analytics, scanners, gateways and additional services. The historical delivery notes below describe earlier releases. Phase 5 supersedes their permissions and pricing assumptions.
 
 ## Previous milestone — Voice proposals (P09)
 
@@ -187,5 +223,5 @@ Use a fresh shop, a single product with a threshold of 2 and a customer with no 
 | --- | --- |
 | Vitest | Exact arithmetic, rounding, units, settlement rules, day boundaries, proposal parsing and missing-field handling |
 | PostgreSQL integration | Tenant isolation, constraints, ordered locking under concurrent sessions, rollback, idempotency, reversal integrity, employee permissions and ledger reconciliation |
-| Playwright | P01–P11 on mobile, confirmation and cancellation, error recovery, duplicate taps, sign-out and manual fallback with mocked AI |
+| Playwright | P01–P12 on mobile, confirmation and cancellation, error recovery, duplicate taps, sign-out and manual fallback with mocked AI |
 | Device and provider evaluation | Installation, capture permissions, real recording formats, speech quality against agreed pilot targets |

@@ -81,8 +81,8 @@ function Employees({ data, start }: { data: Snapshot; start: (value: Start) => v
         <ChevronRight size={18} />
       </summary>
       <p className="py-2 text-sm">
-        Share the sign-in link with the invited employee. They’ll see an invitation after verifying their
-        email.
+        Share the sign-in link with the invited employee. They’ll see an invitation after verifying
+        their email.
       </p>
       <div className="flex flex-wrap items-center gap-3 pb-3">
         <button className="save-entry" onClick={() => start({ kind: "invite" })}>
@@ -121,7 +121,10 @@ function Employees({ data, start }: { data: Snapshot; start: (value: Start) => v
             <button
               className="text-action"
               onClick={() =>
-                start({ kind: i.state === "active" ? "revoke_employee" : "cancel_invite", invite: i.id })
+                start({
+                  kind: i.state === "active" ? "revoke_employee" : "cancel_invite",
+                  invite: i.id,
+                })
               }
             >
               {i.state === "active" ? "Revoke access" : "Cancel invite"}
@@ -350,6 +353,16 @@ export function ShopScreens({ data, screen, role, actor }: Props) {
                       </p>
                       {owner && (
                         <>
+                          <p className="text-sm">
+                            Purchase price{" "}
+                            {p.purchasePrice ? rupees(p.purchasePrice) + " / " + p.unit : "unset"}
+                          </p>
+                          <button
+                            className="text-action mr-3"
+                            onClick={() => setStart({ kind: "purchase", product: p.id })}
+                          >
+                            Restock
+                          </button>
                           <button
                             className="text-action mr-3"
                             onClick={() => setStart({ kind: "adjustment", product: p.id })}

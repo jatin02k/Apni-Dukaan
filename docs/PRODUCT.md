@@ -1,6 +1,6 @@
 # Apni Dukaan product specification
 
-**Status** — Approved wholesale pilot direction. Phase 6 features below describe future work. [Architecture](ARCHITECTURE.md) describes the target system and [Implementation](IMPLEMENTATION.md) defines delivery gates.
+**Status** — Approved wholesale pilot direction. Phase 6A covers wholesale inventory and fast sales. Collections and reconciliation remain future work. [Architecture](ARCHITECTURE.md) describes the target system and [Implementation](IMPLEMENTATION.md) defines delivery gates.
 
 ## Purpose and boundaries
 
@@ -46,7 +46,7 @@ An owner signs up or signs in, completes any required verification and names the
 
 ### P02 — Set up inventory and correct a count
 
-Only owners set up products, opening stock, prices and stock corrections. Search by product name before adding a product. Enter a distinct name or pack size and a fixed unit. Optionally enter a selling price and reorder threshold. Explicitly choose zero starting stock or supply a counted opening quantity. Packaged units must be whole. Loose kg and litre quantities allow three decimal places.
+Only owners set up products, opening stock, prices and stock corrections. Search by product name before adding a product. Enter a name and a fixed selling unit. For a pack or bag, optionally enter its size. The name and size together identify it in the shop. Set an optional purchase price, selling price and reorder threshold per selling unit. Explicitly choose zero starting stock or supply a counted opening quantity. Packaged units must be whole. Loose kg and litre quantities allow three decimal places.
 
 Show on-hand stock and movement history. To correct a mismatch, enter the actual count and a reason. Review the difference against the current count before confirming. If the recorded count changed during review, refresh and ask again.
 
@@ -54,7 +54,7 @@ Show on-hand stock and movement history. To correct a mismatch, enter the actual
 
 ### P03 — Enter a purchase manually
 
-As owner, choose Purchase from Home. Select products, enter quantities and purchase prices per unit, and optionally add supplier text and a bill reference. Show line amounts, total and stock increases. Let the user add a missing product through an explicit separate action.
+As owner, choose Purchase from Home or Restock on an inventory item. Restock selects the product and fills its configured purchase price when available. Check the actual bill price before confirming. Select products, enter quantities and purchase prices per unit, and optionally add supplier text and a bill reference. Show line amounts, total and stock increases. Let the user add a missing product through an explicit separate action.
 
 **Pass** — Buying 2 units at ₹10 adds 2 to stock and ₹20 to purchases once. The existing selling price stays unchanged. An invalid line prevents the whole purchase from posting. Purchases are tracked separately from operating expenses.
 
@@ -118,15 +118,19 @@ An owner opens **Home → Manage employees**, enters the employee’s name and e
 
 ### P11 — Edit a product
 
-As owner, choose **Inventory → Edit product**. Review changes to the name, selling price and low-stock threshold. Preserve the unit. Use Adjust stock for a physical count and Purchase for incoming purchases.
+As owner, choose **Inventory → Edit product**. Review changes to the name, default purchase price, selling price and low-stock threshold. Preserve the selling unit. Size can change until the first stock movement. Use a separate product for a different size thereafter, even when sold out. Use Adjust stock for a physical count and Purchase for incoming purchases.
 
 **Pass** — The audit entry records previous and new settings. Earlier quantities, prices and product labels stay unchanged. A concurrent edit requires fresh review.
 
-## Approved follow-up journeys — Phase 6 only
+## Wholesale pilot journeys
 
 ### P12 — Whole bags and fast sales (6A)
 
-An owner can define a 30 kg bag as a whole pack with a weight. Loose rice is a separate stock item. Never automatically convert between them. Offer frequent products, search, simple quantity controls and an explicit confirmation showing the total. Target ten seconds for an ordinary paid sale on a representative phone. Preserve multi-item sales, review for exceptions and the existing visual system.
+Create Rice as a pack with size 30 kg and Rice as a separate loose kg item. Sell each bag whole. Size is descriptive and never changes the count. Pack sizes accept kg, g, litres, ml or whole pieces. Existing names remain unchanged. The purchase price is an owner-only suggestion for replenishment. Entering a different bill price leaves both catalogue prices unchanged.
+
+From Home, tap **New sale**, tap a product, choose **Paid in full** and tap **Confirm sale**. Each tap on a piece or pack adds one. Enter the actual quantity for loose goods. Search by name, size or unit. The first list prioritizes up to six frequently sold products with stock and a price. Review quantities, remaining stock, prices and totals inline. The owner can tap a line price to change it with a reason. Choose **Partly paid** or **Udhar** to reveal customer selection and the resulting debt. On larger screens, the basket sits beside the catalogue.
+
+**Pass** — An ordinary paid sale needs four taps from Home with the product visible. Target ten seconds on a representative phone. Selling a bag and 0.5 kg of loose rice together subtracts one pack and 0.5 kg from their respective ledgers. A double tap or safe retry produces one receipt. A reversed sale stops contributing to frequent products. Employees see neither purchase prices nor override controls. Voice retains its separate review and confirmation.
 
 ### P13 — Collections (6B)
 

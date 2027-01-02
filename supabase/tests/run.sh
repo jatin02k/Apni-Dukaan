@@ -42,6 +42,9 @@ for migration in migrations/*.sql; do
   if [[ "$migration" == migrations/*_employee_permissions.sql ]]; then
     sql -f tests/permissions_upgrade.sql
   fi
+  if [[ "$migration" == migrations/*_wholesale_inventory.sql ]]; then
+    sql -f tests/wholesale_upgrade.sql
+  fi
   sql -1 -c 'set local role kirana_migrator' -f "$migration"
 done
 sql -f seed.sql
@@ -52,6 +55,7 @@ sql -f tests/transactions.sql
 sql -f tests/voice.sql
 sql -f tests/employees.sql
 sql -f tests/permissions.sql
+sql -f tests/wholesale.sql
 echo "Voice activity upgrade, grants and retry checks passed"
 # Race two first requests. One holds its transaction open while the other starts.
 actor=00000000-0000-4000-8000-000000000003

@@ -68,6 +68,13 @@ export function ActivityRow({
       ["Previous price", d.previousPrice ? rupees(d.previousPrice) : "Unset"],
       ["Previous alert", d.previousThreshold ?? "Off"],
     );
+  if ("previousPurchasePrice" in d)
+    rows.push([
+      "Previous purchase price",
+      d.previousPurchasePrice ? rupees(d.previousPurchasePrice) : "Unset",
+    ]);
+  if ("purchasePrice" in d)
+    rows.push(["Purchase price", d.purchasePrice ? rupees(d.purchasePrice) : "Unset"]);
   if ("price" in d)
     rows.push(
       ["Selling price", d.price ? rupees(d.price) : "Unset"],
@@ -106,7 +113,9 @@ export function ActivityRow({
       title={title}
       trigger={
         <>
-          <span className={"badge-icon " + (e.kind === "expense" ? "peach" : e.debt ? "gold" : "green")}>
+          <span
+            className={"badge-icon " + (e.kind === "expense" ? "peach" : e.debt ? "gold" : "green")}
+          >
             <ReceiptText size={19} />
           </span>
           <span className="row-text">

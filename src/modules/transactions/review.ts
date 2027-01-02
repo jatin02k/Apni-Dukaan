@@ -5,6 +5,7 @@ import {
   milli,
   paise,
   rupees,
+  sizeLocked,
   stockLabel,
   wholeUnit,
   type Kind,
@@ -30,12 +31,19 @@ export type Draft = {
     price: string;
     overrideReason?: string;
     listedPrice?: string;
+    packSize?: string | null;
     quantity: string;
     candidates?: string[];
     spokenUnit?: string | null;
   }[];
 };
 export const emptyLine = { product: "", price: "", quantity: "" };
+export function priceInput(value?: string | null) {
+  if (!value) return "";
+  const digits = value.padStart(3, "0");
+  return digits.slice(0, -2) + "." + digits.slice(-2);
+}
+
 export function newDraft(start: Start, shop?: Snapshot): Draft {
   const fields: Record<string, string> = {
     product: start.product ?? "",
@@ -45,20 +53,36 @@ export function newDraft(start: Start, shop?: Snapshot): Draft {
   if (start.kind === "edit_product") {
     const p = shop?.products.find((p) => p.id === start.product);
     if (p && p.revision !== undefined) {
-      const price = p.price?.padStart(3, "0");
+      const [size, sizeUnit] = p.packSize?.split(" ") ?? ["", "kg"];
       Object.assign(fields, {
-        name: p.name,
+        name: p.packSize ? p.name.slice(0, -(p.packSize.length + 3)) : p.name,
+        size,
+        sizeUnit,
+        purchasePrice: priceInput(p.purchasePrice),
         revision: String(p.revision),
-        price: price ? price.slice(0, -2) + "." + price.slice(-2) : "",
+        price: priceInput(p.price),
         threshold: p.threshold ?? "",
       });
     }
   }
+  const selected = start.kind === "purchase" && shop?.products.find((p) => p.id === start.product);
   return {
     kind: start.kind,
     fields,
     original: start.original,
-    lines: [emptyLine],
+    lines:
+      start.kind === "sale"
+        ? []
+        : [
+            selected
+              ? {
+                  product: selected.id,
+                  price: priceInput(selected.purchasePrice),
+                  quantity: "",
+                  packSize: selected.packSize ?? null,
+                }
+              : emptyLine,
+          ],
   };
 }
 
@@ -80,7 +104,14 @@ export function readLine(line: Draft["lines"][number], shop: Snapshot) {
         ? "Enter a positive quantity with up to 3 decimals."
         : "Enter a positive whole quantity.",
     );
-  const item = { product: p.id, quantity, price: paise(line.price) };
+  if (line.packSize !== undefined && line.packSize !== (p.packSize ?? null))
+    throw new Error("Pack size changed. Select the product again.");
+  const item = {
+    product: p.id,
+    quantity,
+    price: paise(line.price),
+    ...(p.unit === "pack" ? { packSize: p.packSize ?? null } : {}),
+  };
   if (!amount(item)) throw new Error("Line amount must be at least ₹0.01.");
   return item;
 }
@@ -88,7 +119,9 @@ export function readLine(line: Draft["lines"][number], shop: Snapshot) {
 export function reversible(e: Entry) {
   return (
     !e.reversedBy &&
-    (["sale", "purchase", "expense", "repayment", "opening_debt", "stock_correction"].includes(e.kind) ||
+    (["sale", "purchase", "expense", "repayment", "opening_debt", "stock_correction"].includes(
+      e.kind,
+    ) ||
       (e.kind === "opening_stock" && e.quantity !== null && milli(e.quantity) > BigInt(0)))
   );
 }
@@ -125,6 +158,7 @@ export function review(draft: Draft, shop: Snapshot): Review {
   const product = shop.products.find((p) => p.id === f.product);
   let input;
   if (kind === "purchase" || kind === "sale") {
+    if (!draft.lines.length) throw new Error("Add a product first.");
     const stock = new Map<string, bigint>();
     const lines = draft.lines.map((line, index) => {
       try {
@@ -254,42 +288,38 @@ export function review(draft: Draft, shop: Snapshot): Review {
       ["New balance", rupees(String(BigInt(customer.balance) + BigInt(opening)))],
       ["Reason", f.reason],
     );
-  } else if (kind === "edit_product") {
-    if (!product || Number(f.revision) !== product.revision)
+  } else if (kind === "edit_product" || kind === "product") {
+    const previous = kind === "edit_product" ? product : undefined;
+    if (kind === "edit_product" && (!previous || Number(f.revision) !== previous.revision))
       throw new Error("Reopen the product for its latest details.");
+    const unit = previous?.unit ?? f.unit;
+    let packSize = null;
+    if (unit === "pack" && f.size?.trim()) {
+      const value = f.size.trim();
+      if (!/^\d{1,9}([.]\d{1,3})?$/.test(value))
+        throw new Error("Use up to three decimal places for size.");
+      packSize = decimal(milli(value)) + " " + (f.sizeUnit || "kg");
+    }
+    if (previous && (previous.packSize ?? null) !== packSize && sizeLocked(previous))
+      throw new Error(
+        "Add a separate product for a different pack size after the first stock movement.",
+      );
     const price = f.price ? paise(f.price) : undefined;
-    input = {
-      kind,
-      product: product.id,
-      revision: product.revision,
-      name: f.name,
-      price,
-      threshold: f.threshold || undefined,
-    };
+    const purchasePrice = f.purchasePrice ? paise(f.purchasePrice) : null;
+    const name = f.name?.trim();
+    const settings = { name, price, purchasePrice, packSize, threshold: f.threshold || undefined };
+    input = previous
+      ? { kind, product: previous.id, revision: previous.revision, ...settings }
+      : { kind, unit, count: f.count, ...settings };
+    const change = (old: string, current: string) => (previous ? old + " → " + current : current);
+    const money = (value?: string | null) => (value ? rupees(value) : "Unset");
+    rows.push(["Product", change(previous?.name ?? "", name + (packSize ? " · " + packSize : ""))]);
+    if (!previous) rows.push(["Opening stock", f.count + " " + unit]);
     rows.push(
-      ["Name", product.name + " → " + f.name],
-      [
-        "Selling price",
-        (product.price ? rupees(product.price) : "Unset") + " → " + (price ? rupees(price) : "Unset"),
-      ],
-      ["Low stock at", (product.threshold ?? "Off") + " → " + (f.threshold || "Off")],
-      ["Unit", product.unit],
-    );
-  } else if (kind === "product") {
-    const price = f.price ? paise(f.price) : undefined;
-    input = {
-      kind,
-      name: f.name,
-      unit: f.unit,
-      count: f.count,
-      price,
-      threshold: f.threshold || undefined,
-    };
-    rows.push(
-      ["Product", f.name],
-      ["Opening stock", f.count + " " + f.unit],
-      ["Selling price", price ? rupees(price) : "Unset"],
-      ["Low stock at", f.threshold || "Off"],
+      ["Unit", unit],
+      ["Purchase price", change(money(previous?.purchasePrice), money(purchasePrice))],
+      ["Selling price", change(money(previous?.price), money(price))],
+      ["Low stock at", change(previous?.threshold ?? "Off", f.threshold || "Off")],
     );
   } else if (kind === "customer") {
     const opening = f.opening ? paise(f.opening) : undefined;
@@ -305,7 +335,13 @@ export function review(draft: Draft, shop: Snapshot): Review {
     if (opening) rows.push(["Opening udhar", rupees(opening)], ["Reason", f.reason]);
   } else {
     if (!product) throw new Error("Choose a product.");
-    input = { kind, product: product.id, count: f.count, expected: product.stock, reason: f.reason };
+    input = {
+      kind,
+      product: product.id,
+      count: f.count,
+      expected: product.stock,
+      reason: f.reason,
+    };
   }
   const checked = command.safeParse(input);
   if (!checked.success) throw new Error(checked.error.issues[0].message);

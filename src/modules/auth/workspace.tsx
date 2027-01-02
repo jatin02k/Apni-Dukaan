@@ -45,6 +45,7 @@ async function WorkspaceContent({ screen }: WorkspaceProps) {
     result.data.shop !== shop.id ||
     (shop.role === "employee" &&
       (result.data.totals !== null ||
+        result.data.products.some((p) => p.purchasePrice != null) ||
         result.data.customers.some((c) => c.balance !== null) ||
         result.data.team?.length ||
         result.data.entries.some((e) => e.actor !== session.actor)))
