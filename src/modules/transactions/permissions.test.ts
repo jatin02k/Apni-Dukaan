@@ -131,3 +131,44 @@ it("requires an explicit override reason and preserves reviewed list price", () 
     lines: [line],
   });
 });
+
+it("distinguishes preflight and TLS failures from an uncertain commit without logging payloads", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const input = {
+    ...base,
+    body: {
+      kind: "sale",
+      settlement: "paid",
+      received: "3000",
+      total: "3000",
+      lines: [{ product: original, quantity: "2", price: "1500", listedPrice: "1500", packSize: null }],
+    },
+  };
+  const tls = Object.assign(new Error("sensitive payload"), { code: "SELF_SIGNED_CERT_IN_CHAIN" });
+  try {
+    salePrices.mockRejectedValueOnce(tls);
+    expect(await post(input)).toMatchObject({
+      status: "unavailable",
+      message: expect.stringMatching(/certificate/),
+    });
+    salePrices.mockRejectedValueOnce(new Error("sensitive payload"));
+    expect(await post(input)).toMatchObject({
+      status: "unavailable",
+      message: expect.stringMatching(/prices/),
+    });
+    expect(commit).not.toHaveBeenCalled();
+    salePrices.mockResolvedValue({ prices: { [original]: "1500" } });
+    commit.mockRejectedValueOnce(tls);
+    expect(await post(input)).toMatchObject({ status: "unavailable" });
+    commit.mockRejectedValueOnce(Object.assign(new Error("sensitive payload"), { code: "ECONNRESET" }));
+    expect(await post(input)).toEqual({ status: "unknown" });
+    expect(log).toHaveBeenCalledWith("Database request failed", { stage: "quote", code: tls.code });
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/sensitive payload|3000/);
+    salePrices.mockResolvedValueOnce({ retry: true });
+    commit.mockResolvedValueOnce(original);
+    expect(await post(input)).toEqual({ status: "saved", receipt: original });
+    expect(commit).toHaveBeenLastCalledWith(actor, input);
+  } finally {
+    log.mockRestore();
+  }
+});

@@ -556,6 +556,9 @@ export function Editor({
         setIntent(entry);
         setUnknown(true);
         setError("Status unknown. Retry this same entry safely or check Activity.");
+      } else if (result.status === "unavailable") {
+        // A failed connection on retry says nothing about the first attempt.
+        setError(unknown ? "Status unknown. " + result.message : result.message);
       } else {
         setUnknown(false);
         edit();

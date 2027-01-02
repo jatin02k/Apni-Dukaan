@@ -1,8 +1,18 @@
 import "server-only";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import postgres from "postgres";
 import type { Submission } from "@/modules/transactions/domain";
 
 let connection: ReturnType<typeof postgres> | undefined;
+
+function databaseTls() {
+  // Scope the Supabase trust bundle to PostgreSQL. Keep peer and hostname checks on.
+  const pem = process.env.KIRANA_DATABASE_CA?.trim().replace(/\\n/g, "\n");
+  const path = join(process.cwd(), "supabase-ca.pem");
+  const ca = pem || (existsSync(path) ? readFileSync(path, "utf8") : undefined);
+  return { rejectUnauthorized: true, ...(ca ? { ca } : {}) };
+}
 
 function database() {
   if (connection) return connection;
@@ -24,7 +34,7 @@ function database() {
     connect_timeout: 8,
     idle_timeout: 20,
     query_timeout: 15,
-    ssl: local ? false : { rejectUnauthorized: true },
+    ssl: local ? false : databaseTls(),
     ...(socket ? { path: socket } : {}),
     onnotice: () => {},
   });

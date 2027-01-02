@@ -29,6 +29,7 @@ const problems: Record<string, string> = {
 type Result =
   | { status: "saved"; receipt: string }
   | { status: "unknown" }
+  | { status: "unavailable"; message: string }
   | { status: "invalid"; message: string; duplicate?: boolean };
 
 export async function post(input: unknown): Promise<Result> {
@@ -43,6 +44,7 @@ export async function post(input: unknown): Promise<Result> {
   if (parsed.data.body.kind === "invite" && parsed.data.body.email === session.email.toLowerCase())
     return { status: "invalid", message: "Use the employee’s own email address." };
   let receipt;
+  let stage: "quote" | "post" = "quote";
   try {
     const { body } = parsed.data;
     if (body.kind === "sale") {
@@ -56,12 +58,32 @@ export async function post(input: unknown): Promise<Result> {
         return { status: "invalid", message: problems["Price changed"] };
       }
     }
+    stage = "post";
     receipt = await commit(session.actor, parsed.data);
   } catch (error) {
-    // A transport failure could have happened after COMMIT. Never issue a new key.
-    if (!(error instanceof Error) || !("code" in error)) return { status: "unknown" };
-    const code = String(error.code);
-    if (!/^(P0001|22...|23...|42501|40...)$/.test(code)) return { status: "unknown" };
+    const code = error instanceof Error && "code" in error ? String(error.code) : "";
+    if (!(error instanceof Error) || !/^(P0001|22...|23...|42501|40...)$/.test(code)) {
+      const tls = [
+        "SELF_SIGNED_CERT_IN_CHAIN",
+        "DEPTH_ZERO_SELF_SIGNED_CERT",
+        "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+        "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+        "CERT_HAS_EXPIRED",
+        "ERR_TLS_CERT_ALTNAME_INVALID",
+      ].includes(code);
+      // Never log SQL, the connection string, the submitted body or the raw error.
+      console.error("Database request failed", { stage, code: tls ? code : "unconfirmed" });
+      if (tls || stage === "quote") {
+        return {
+          status: "unavailable",
+          message: tls
+            ? "Couldn’t verify the database certificate. Check the server’s database connection."
+            : "Couldn’t check selling prices. Check the connection and try again.",
+        };
+      }
+      // The database may already have committed. Keep the original key.
+      return { status: "unknown" };
+    }
     revalidatePath("/", "layout");
     return {
       status: "invalid",
